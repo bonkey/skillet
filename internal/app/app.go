@@ -96,7 +96,7 @@ func openWith(p paths.Paths, client gist.Client, local *catalog.Catalog) (*App, 
 	if root, ok := p.ProjectRoot(); ok {
 		manifest := filepath.Join(root, paths.ManifestName)
 		if _, err := os.Stat(manifest); err == nil {
-			if a.Project, err = catalog.Load(manifest); err != nil {
+			if a.Project, err = catalog.LoadManifest(manifest); err != nil {
 				return nil, fmt.Errorf("%w\nA project file is a catalog like config.toml", err)
 			}
 		}
@@ -185,7 +185,8 @@ func (a *App) sessionsDir(scope Scope) string {
 
 // Declared is what the flags of a scope's config file switch on: the
 // entries of the catalog file and the included gists for the global scope,
-// the manifest's own entries for a project.
+// the manifest's own entries and the skills of its enabled list for a
+// project.
 func (a *App) Declared(scope Scope) catalog.Set {
 	switch {
 	case !scope.Project:
@@ -193,9 +194,29 @@ func (a *App) Declared(scope Scope) catalog.Set {
 	case a.Project != nil:
 		set := a.Catalog.Declared(func(origin string) bool { return origin == paths.ManifestName })
 		set.MCPs = nil
+		listed, _ := a.listed()
+		for _, skill := range listed {
+			if !slices.Contains(set.Skills, skill) {
+				set.Skills = append(set.Skills, skill)
+			}
+		}
+		sort.Strings(set.Skills)
 		return set
 	}
 	return catalog.Set{}
+}
+
+// listed resolves the manifest's enabled list to the skills that `enable -p`
+// with those names links, whatever the catalog's flags say, and returns the
+// names the catalog does not know.
+func (a *App) listed() (skills, unknown []string) {
+	var set catalog.Set
+	for _, name := range a.Project.Enabled {
+		if err := a.Catalog.Enable(&set, name); err != nil {
+			unknown = append(unknown, name)
+		}
+	}
+	return a.Catalog.Resolve(set), unknown
 }
 
 // Set reads what is enabled in a scope from the disk: the skills with a
@@ -339,6 +360,12 @@ func (a *App) Sync(scope Scope, opt SyncOptions) (SyncReport, error) {
 			strings.Join(back, ", "), a.configOf(scope)))
 	}
 	report.Notes = append(report.Notes, failed...)
+	if scope.Project && a.Project != nil {
+		if _, unknown := a.listed(); len(unknown) > 0 {
+			report.Notes = append(report.Notes, fmt.Sprintf("%s: in the enabled list of %s, but not in the catalog",
+				strings.Join(unknown, ", "), a.configOf(scope)))
+		}
+	}
 	return report, err
 }
 
@@ -692,6 +719,9 @@ func (a *App) Matching(expr string) ([]string, error) {
 // file. The entries must be the file's own: globally those of config.toml,
 // in a project those of its manifest. Switching on an entry that stays off
 // through its source or its packs is refused, with the command that works.
+// In a project, another catalog entry that is switched on goes into the
+// manifest's enabled list, and one of that list that is switched off leaves
+// it.
 func (a *App) saveFlags(scope Scope, on bool, names []string) error {
 	if err := a.Catalog.Check(names); err != nil {
 		return err
@@ -703,7 +733,13 @@ func (a *App) saveFlags(scope Scope, on bool, names []string) error {
 		}
 		target, file, own = a.Project, a.configOf(scope), paths.ManifestName
 	}
+	var flagged, listed []string
 	for _, name := range names {
+		if scope.Project && a.originOf(name) != own && (on || slices.Contains(target.Enabled, name)) {
+			listed = append(listed, name)
+			continue
+		}
+		flagged = append(flagged, name)
 		// The overlay wins over the file, so a flag the overlay decides
 		// is set there.
 		if a.Overlay != nil && a.Overlay.Check([]string{name}) == nil {
@@ -727,23 +763,34 @@ func (a *App) saveFlags(scope Scope, on bool, names []string) error {
 	if err != nil {
 		return err
 	}
-	if err := a.setFlags(trial, on, names); err != nil {
+	if err := a.setFlags(trial, on, flagged); err != nil {
 		return err
 	}
 	if on {
-		for _, name := range names {
+		for _, name := range flagged {
 			if err := a.staysOff(trial, name); err != nil {
 				return err
 			}
 		}
 	}
-	if err := a.setFlags(target, on, names); err != nil {
+	if err := a.setFlags(target, on, flagged); err != nil {
 		return err
+	}
+	for _, name := range listed {
+		target.Enabled = slices.DeleteFunc(target.Enabled, func(other string) bool { return other == name })
+		if on {
+			target.Enabled = append(target.Enabled, name)
+		}
 	}
 	if !scope.Project {
 		return a.Save()
 	}
-	if err := target.Save(file); err != nil {
+	// Amend keeps the manifest's text, but writes no flags.
+	write := target.Amend
+	if len(flagged) > 0 {
+		write = target.Save
+	}
+	if err := write(file); err != nil {
 		return err
 	}
 	return a.merge()
@@ -819,13 +866,14 @@ func (a *App) staysOff(c *catalog.Catalog, name string) error {
 	return nil
 }
 
-// copyOf clones a catalog through its file form.
+// copyOf clones a catalog through its file form, read as a manifest, which
+// also reads config.toml.
 func copyOf(c *catalog.Catalog) (*catalog.Catalog, error) {
 	data, err := c.Encode()
 	if err != nil {
 		return nil, err
 	}
-	return catalog.Parse(data)
+	return catalog.ParseManifest(data)
 }
 
 // configOf names the file that declares what a scope enables.

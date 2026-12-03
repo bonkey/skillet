@@ -821,7 +821,8 @@ whose folder it matches anywhere: 'skills/engineering/(tdd|implement)$'.
 Only links and the agents' MCP entries change. With --save, the "enabled"
 flag of the named entries in the scope's config file changes too, so the
 next sync keeps the result; without it, what the file switches on comes
-back with the next sync.`}
+back with the next sync. With -p --save, a name that the project's
+.skillet.toml does not define goes into its "enabled" list, or out of it.`}
 	scope := scopeFlags(cmd)
 	cmd.Flags().BoolVarP(&save, "save", "s", false, "also write the flag into the scope's config file")
 	cmd.Flags().BoolVarP(&regex, "regex", "r", false, "take every argument as a regular expression over the skills' folders")

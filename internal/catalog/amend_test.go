@@ -180,3 +180,59 @@ func TestAmendRefusesAHeaderItCannotPlace(t *testing.T) {
 		t.Fatalf("an escaped key leaves the file as it is: %v\n%s", err, got)
 	}
 }
+
+// amendedManifest loads a manifest from text, changes it and amends its file.
+func amendedManifest(t *testing.T, text string, change func(c *Catalog)) (string, error) {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), ".skillet.toml")
+	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := LoadManifest(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change(c)
+	err = c.Amend(file)
+	data, _ := os.ReadFile(file)
+	return string(data), err
+}
+
+func TestAmendWritesTheEnabledListOfAManifest(t *testing.T) {
+	list := func(names ...string) func(c *Catalog) { return func(c *Catalog) { c.Enabled = names } }
+	for _, tc := range []struct{ name, text, want string }{
+		{"an empty file", "", "enabled = ['skills:Axiom']\n"},
+		{"top-level keys only", "agents = ['codex']", "agents = ['codex']\nenabled = ['skills:Axiom']\n"},
+		{"above the first table and its comments", "agents = ['codex']\n\n# mine\n[[skills]]\nurl = 'https://x/acme/skills.git'\n",
+			"agents = ['codex']\n\nenabled = ['skills:Axiom']\n\n# mine\n[[skills]]\nurl = 'https://x/acme/skills.git'\n"},
+		{"a table first", "[[packs]]\nname = 'p'\ndescription = 'P'\n", "enabled = ['skills:Axiom']\n\n[[packs]]\nname = 'p'\ndescription = 'P'\n"},
+		{"in place", "# top\nenabled = ['@ios']   # mine\n\n[[packs]]\nname = 'p'\ndescription = 'P'\n",
+			"# top\nenabled = ['skills:Axiom']   # mine\n\n[[packs]]\nname = 'p'\ndescription = 'P'\n"},
+	} {
+		if got, err := amendedManifest(t, tc.text, list("skills:Axiom")); err != nil || got != tc.want {
+			t.Errorf("%s: %v\n%s", tc.name, err, got)
+		}
+	}
+
+	text := "enabled = ['@ios']\n\n[[packs]]\nname = 'p'\ndescription = 'P'\n"
+	if got, err := amendedManifest(t, text, list()); err != nil || got != "\n[[packs]]\nname = 'p'\ndescription = 'P'\n" {
+		t.Errorf("an empty list takes the line out: %v\n%s", err, got)
+	}
+	if got, err := amendedManifest(t, "enabled = ['@ios'] # mine\n", list()); err != nil || got != "# mine\n" {
+		t.Errorf("a trailing comment stays: %v\n%s", err, got)
+	}
+	text = "enabled = [\n  '@ios',   # for the app\n]\n"
+	if got, err := amendedManifest(t, text, list("@ios", "skills:Axiom")); err == nil || !strings.Contains(err.Error(), "the enabled list holds comments") || got != text {
+		t.Errorf("a list with comments is left as it is: %v\n%s", err, got)
+	}
+
+	text = "enabled = ['skills:Axiom']\n"
+	got, err := amendedManifest(t, text, func(c *Catalog) {
+		if _, err := c.AddSource(&Source{URL: "https://github.com/bonkey/skills.git", Skills: []string{"pr"}}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if err != nil || got != text+"\n[[skills]]\nurl = 'https://github.com/bonkey/skills.git'\nonly = ['pr']\n" {
+		t.Errorf("an entry added to a manifest keeps its list: %v\n%s", err, got)
+	}
+}

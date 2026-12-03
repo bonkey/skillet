@@ -16,10 +16,11 @@ import (
 // Amend saves the catalog into file and keeps the file's text: sources and
 // servers the file lacks are appended, those c lacks are cut out (see cut),
 // and a source's changed `url` and `only` list are replaced where they
-// stand, so comments and layout stay. A file that does not exist yet is
-// written whole. The result goes to a temporary file first
-// and replaces file only when it reads back as c; a change of anything else
-// is refused and leaves file as it is.
+// stand, so comments and layout stay. A changed `enabled` list of a manifest
+// is replaced where it stands, or else goes above the first table. A file
+// that does not exist yet is written whole. The result goes to a temporary
+// file first and replaces file only when it reads back as c; a change of
+// anything else is refused and leaves file as it is.
 func (c *Catalog) Amend(file string) error {
 	data, err := os.ReadFile(file)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -43,8 +44,10 @@ func (c *Catalog) Amend(file string) error {
 	return os.Rename(tmp, file)
 }
 
+// readsBack reads the file as a manifest, which also reads config.toml: a
+// list that c lacks makes the two differ.
 func (c *Catalog) readsBack(file string) bool {
-	got, err := Load(file)
+	got, err := LoadManifest(file)
 	if err != nil {
 		return false
 	}
@@ -74,7 +77,7 @@ func (c *Catalog) amend(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	ranges, servers, err := entryRanges(data)
+	ranges, servers, top, err := entryRanges(data)
 	if err != nil {
 		return nil, err
 	}
@@ -83,6 +86,35 @@ func (c *Catalog) amend(data []byte) ([]byte, error) {
 	}
 
 	var edits []edit
+	was, now := "", ""
+	if was, err = renderEnabled(f.Enabled); err != nil {
+		return nil, err
+	}
+	if now, err = renderEnabled(c.Enabled); err != nil {
+		return nil, err
+	}
+	switch {
+	case was == now:
+	case top.enabled.Length > 0:
+		e, err := replaceList(data, top.enabled, now, "the enabled list", "remove it by hand")
+		if err != nil {
+			return nil, err
+		}
+		edits = append(edits, e)
+	default:
+		// The list goes above the first table and the comment lines that
+		// belong to it, with a blank line between.
+		at, text := top.end, now+"\n"
+		if at < len(data) {
+			for at > 0 && isComment(data[lineStart(data, at-1):at]) {
+				at = lineStart(data, at-1)
+			}
+			text += "\n"
+		} else if at > 0 && data[at-1] != '\n' {
+			text = "\n" + text
+		}
+		edits = append(edits, edit{at, at, text})
+	}
 	for i := range sources {
 		want, ok := c.Sources[names[i]]
 		if !ok {
@@ -107,29 +139,13 @@ func (c *Catalog) amend(data []byte) ([]byte, error) {
 			r := ranges[i].url
 			edits = append(edits, edit{int(r.Offset), int(r.Offset + r.Length), strings.TrimSuffix(string(line), "\n")})
 		}
-		only := ranges[i].only
-		if start, end := int(only.Offset), int(only.Offset+only.Length); old != changed && only.Length > 0 {
-			// Skill names hold no #, so one in the list starts a comment.
-			if bytes.IndexByte(data[start:end], '#') >= 0 {
-				edit := "change it by hand to " + changed
-				if changed == "" {
-					edit = "remove it by hand, so that the source takes every skill"
-				}
-				return nil, fmt.Errorf("the only list of %s%s holds comments, which a rewrite would lose; %s", SourcePrefix, names[i], edit)
+		if only := ranges[i].only; old != changed && only.Length > 0 {
+			e, err := replaceList(data, only, changed, fmt.Sprintf("the only list of %s%s", SourcePrefix, names[i]),
+				"remove it by hand, so that the source takes every skill")
+			if err != nil {
+				return nil, err
 			}
-			if changed == "" {
-				// A comment that trails the list keeps its line; else the line goes.
-				lineEnd := len(data)
-				if next := bytes.IndexByte(data[end:], '\n'); next >= 0 {
-					lineEnd = end + next + 1
-				}
-				if rest := bytes.TrimLeft(data[end:lineEnd], " \t"); len(rest) > 0 && rest[0] == '#' {
-					end += len(data[end:lineEnd]) - len(rest)
-				} else {
-					start, end = bytes.LastIndexByte(data[:start], '\n')+1, lineEnd
-				}
-			}
-			edits = append(edits, edit{start, end, changed})
+			edits = append(edits, e)
 		}
 	}
 	for i, def := range f.MCPs {
@@ -194,6 +210,46 @@ func (c *Catalog) amend(data []byte) ([]byte, error) {
 	return append(out, tail...), nil
 }
 
+// replaceList replaces the list at r, its key and value, with changed, or
+// takes it out when changed is "": a comment that trails the list keeps its
+// line, else the line goes. A list that holds comments is refused, since the
+// rewrite would lose them; the error names the list and tells what to do by
+// hand, which is removal when changed is "".
+func replaceList(data []byte, r unstable.Range, changed, list, removal string) (edit, error) {
+	start, end := int(r.Offset), int(r.Offset+r.Length)
+	// Names hold no #, so one in the list starts a comment.
+	if bytes.IndexByte(data[start:end], '#') >= 0 {
+		todo := "change it by hand to " + changed
+		if changed == "" {
+			todo = removal
+		}
+		return edit{}, fmt.Errorf("%s holds comments, which a rewrite would lose; %s", list, todo)
+	}
+	if changed == "" {
+		lineEnd := len(data)
+		if next := bytes.IndexByte(data[end:], '\n'); next >= 0 {
+			lineEnd = end + next + 1
+		}
+		if rest := bytes.TrimLeft(data[end:lineEnd], " \t"); len(rest) > 0 && rest[0] == '#' {
+			end += len(data[end:lineEnd]) - len(rest)
+		} else {
+			start, end = bytes.LastIndexByte(data[:start], '\n')+1, lineEnd
+		}
+	}
+	return edit{start, end, changed}, nil
+}
+
+// renderEnabled renders the `enabled` list of a manifest, or "" without one.
+func renderEnabled(names []string) (string, error) {
+	if len(names) == 0 {
+		return "", nil
+	}
+	line, err := toml.Marshal(struct {
+		Enabled []string `toml:"enabled"`
+	}{names})
+	return strings.TrimSuffix(string(line), "\n"), err
+}
+
 // renderOnly renders the `only` key of a source, or "" without one.
 func renderOnly(only []any) (string, error) {
 	if len(only) == 0 {
@@ -219,12 +275,22 @@ type entryRange struct {
 	url, only  unstable.Range
 }
 
-// entryRanges finds every [[skills]] and every [[mcps]] entry, in order.
-func entryRanges(data []byte) (skills, mcps []entryRange, err error) {
+// topRange tells where the top-level keys end: at the start of the first
+// header's line, or at the end of a file without one. The enabled range holds
+// that key and its value; it is empty without the key.
+type topRange struct {
+	end     int
+	enabled unstable.Range
+}
+
+// entryRanges finds every [[skills]] and every [[mcps]] entry, in order, and
+// the top-level keys.
+func entryRanges(data []byte) (skills, mcps []entryRange, top topRange, err error) {
 	var p unstable.Parser
 	p.Reset(data)
 	var entry *entryRange
 	kind, own := "", false // own is false within a subtable of the entry
+	top.end = -1
 	for p.NextExpression() {
 		expr := p.Expression()
 		switch expr.Kind {
@@ -238,9 +304,12 @@ func entryRanges(data []byte) (skills, mcps []entryRange, err error) {
 			// A key quoted with escapes is a copy, not a part of data.
 			at, name := cap(data)-cap(first.Node().Data), first.Node().Data
 			if at < 0 || at+len(name) > len(data) || !bytes.Equal(data[at:at+len(name)], name) {
-				return nil, nil, fmt.Errorf("the header of [%s] cannot be amended", key)
+				return nil, nil, top, fmt.Errorf("the header of [%s] cannot be amended", key)
 			}
 			start := lineStart(data, at)
+			if top.end < 0 {
+				top.end = start
+			}
 			if entry != nil {
 				entry.end = start
 			}
@@ -260,6 +329,9 @@ func entryRanges(data []byte) (skills, mcps []entryRange, err error) {
 			}
 			kind, own = key, true
 		case unstable.KeyValue:
+			if top.end < 0 && keyOf(expr) == "enabled" {
+				top.enabled = expr.Raw
+			}
 			if kind != "skills" || !own {
 				break
 			}
@@ -274,7 +346,10 @@ func entryRanges(data []byte) (skills, mcps []entryRange, err error) {
 	if entry != nil {
 		entry.end = len(data)
 	}
-	return skills, mcps, p.Error()
+	if top.end < 0 {
+		top.end = len(data)
+	}
+	return skills, mcps, top, p.Error()
 }
 
 // cut deletes an entry with the comment lines right above its header. The

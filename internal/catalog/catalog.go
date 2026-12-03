@@ -78,6 +78,8 @@ type Catalog struct {
 	MCPs    map[string]*MCP    `toml:"-"`
 	Packs   map[string]*Pack   `toml:"-"`
 	// Enabled and Disabled are the name lists of an overlay; see Override.
+	// A project's manifest holds Enabled only: the catalog entries the
+	// project switches on.
 	Enabled  []string `toml:"-"`
 	Disabled []string `toml:"-"`
 
@@ -192,7 +194,12 @@ func fileSourceOf(src *Source) *fileSource {
 	return f
 }
 
-func Load(file string) (*Catalog, error) {
+func Load(file string) (*Catalog, error) { return load(file, catalogFile) }
+
+// LoadManifest reads a project's .skillet.toml.
+func LoadManifest(file string) (*Catalog, error) { return load(file, manifestFile) }
+
+func load(file string, form fileForm) (*Catalog, error) {
 	data, err := os.ReadFile(file)
 	if errors.Is(err, fs.ErrNotExist) {
 		return New(), nil
@@ -200,7 +207,7 @@ func Load(file string) (*Catalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := Parse(data)
+	c, err := parse(data, form)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
@@ -229,7 +236,7 @@ func LoadOverlay(file string) (*Catalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := parse(data, true)
+	c, err := parse(data, overlayFile)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
@@ -238,12 +245,25 @@ func LoadOverlay(file string) (*Catalog, error) {
 
 // Parse reads a catalog file. Sources and servers get their names, and
 // servers are validated.
-func Parse(data []byte) (*Catalog, error) { return parse(data, false) }
+func Parse(data []byte) (*Catalog, error) { return parse(data, catalogFile) }
 
-// parse reads a catalog file, or an overlay: the same shape, plus the
-// `enabled` and `disabled` name lists, without `gist` and `includes`, and
-// with `agents` absent when the file has none.
-func parse(data []byte, overlay bool) (*Catalog, error) {
+// ParseManifest reads a project's .skillet.toml.
+func ParseManifest(data []byte) (*Catalog, error) { return parse(data, manifestFile) }
+
+// fileForm is the kind of file a catalog is read from.
+type fileForm int
+
+const (
+	catalogFile  fileForm = iota // config.toml or a gist
+	overlayFile                  // config.local.toml
+	manifestFile                 // a project's .skillet.toml
+)
+
+// parse reads a catalog file; an overlay, which takes the same shape plus the
+// `enabled` and `disabled` name lists, without `gist` and `includes`, and with
+// `agents` absent when the file has none; or a manifest, which takes the
+// `enabled` list too.
+func parse(data []byte, form fileForm) (*Catalog, error) {
 	var f fileCatalog
 	if err := toml.Unmarshal(data, &f); err != nil {
 		return nil, err
@@ -256,12 +276,17 @@ func parse(data []byte, overlay bool) (*Catalog, error) {
 	if f.Agents != nil {
 		c.Agents = f.Agents
 	}
-	if overlay {
+	switch {
+	case form == overlayFile:
 		if f.Gist != "" || len(f.Includes) > 0 {
 			return nil, errors.New("gist and includes belong in config.toml")
 		}
 		c.Agents, c.Enabled, c.Disabled = f.Agents, f.Enabled, f.Disabled
-	} else if len(f.Enabled)+len(f.Disabled) > 0 {
+	case form == manifestFile && len(f.Disabled) > 0:
+		return nil, errors.New("the disabled list belongs in config.local.toml")
+	case form == manifestFile:
+		c.Enabled = f.Enabled
+	case len(f.Enabled)+len(f.Disabled) > 0:
 		return nil, errors.New("the enabled and disabled lists belong in config.local.toml")
 	}
 	for i, entry := range f.Packs {
@@ -308,7 +333,8 @@ func parse(data []byte, overlay bool) (*Catalog, error) {
 // Encode renders the catalog as its file, packs, sources and servers sorted
 // by name.
 func (c *Catalog) Encode() ([]byte, error) {
-	f := fileCatalog{Gist: c.Gist, Includes: c.Includes, Secrets: c.Secrets, GitProtocol: c.GitProtocol, Agents: c.Agents}
+	f := fileCatalog{Gist: c.Gist, Includes: c.Includes, Secrets: c.Secrets, GitProtocol: c.GitProtocol, Agents: c.Agents,
+		Enabled: c.Enabled}
 	for _, name := range c.PackNames() {
 		f.Packs = append(f.Packs, &filePack{Name: name, Pack: *c.Packs[name]})
 	}

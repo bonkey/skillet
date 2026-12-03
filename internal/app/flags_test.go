@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -148,5 +149,117 @@ func TestSaveRejectsEntriesOfAGist(t *testing.T) {
 		if _, err := e.app.Toggle(e.app.Global(), false, true, name); err == nil || !strings.Contains(err.Error(), "gist") {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestSaveInAProjectListsEntriesOfTheCatalog(t *testing.T) {
+	e := setup(t)
+	// The catalog switches the source off; it takes every skill it offers.
+	e.open(t, e.config("enabled = false", ""))
+	config := read(t, e.p.ConfigFile())
+	manifest := filepath.Join(e.p.Cwd, paths.ManifestName)
+	write(t, manifest, "")
+	a, err := Open(e.p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope, _ := a.ProjectScope()
+	local := filepath.Join(e.p.Cwd, ".claude", "skills")
+	global := filepath.Join(e.p.Home, ".claude", "skills")
+
+	if _, err := a.Toggle(scope, true, true, "skills:skills"); err != nil || !isLink(filepath.Join(local, "alpha")) || !isLink(filepath.Join(local, "beta")) {
+		t.Fatalf("enable -p --save of a source the catalog switches off: %v", err)
+	}
+	if got := read(t, manifest); got != "enabled = ['skills:skills']\n" {
+		t.Fatalf("the manifest lists the source:\n%s", got)
+	}
+	if read(t, e.p.ConfigFile()) != config || isLink(filepath.Join(global, "alpha")) {
+		t.Fatal("the global config and links stay as they are")
+	}
+
+	// Another run reads the list: sync --clean keeps what it switches on, and
+	// a skill the source gains later joins it.
+	write(t, filepath.Join(e.origin, "skills/gamma/SKILL.md"), "---\nname: gamma\ndescription: The gamma skill\n---\n")
+	git(t, e.origin, "add", "-A")
+	git(t, e.origin, "commit", "-q", "-m", "add gamma")
+	if a, err = Open(e.p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Update(false); err != nil {
+		t.Fatal(err)
+	}
+	if report, err := a.Sync(scope, SyncOptions{Remove: true}); err != nil || len(report.Notes) != 0 {
+		t.Fatalf("sync -p --clean: %+v %v", report, err)
+	}
+	for _, skill := range []string{"alpha", "beta", "gamma"} {
+		if !isLink(filepath.Join(local, skill)) || isLink(filepath.Join(global, skill)) {
+			t.Errorf("%s is on in the project only", skill)
+		}
+	}
+
+	if _, err := a.Toggle(scope, false, true, "skills:skills"); err != nil || isLink(filepath.Join(local, "alpha")) {
+		t.Fatalf("disable -p --save of a listed source: %v", err)
+	}
+	if got := read(t, manifest); got != "" {
+		t.Fatalf("the source leaves the list:\n%s", got)
+	}
+	if _, err := a.Toggle(scope, false, true, "beta"); err == nil || !strings.Contains(err.Error(), "own entries") {
+		t.Fatalf("a project flags only its own entries and those it lists: %v", err)
+	}
+}
+
+func TestSaveInAProjectListsEntriesOfTheLocalFileAndOfGists(t *testing.T) {
+	e := setup(t)
+	write(t, e.p.LocalConfigFile(), "disabled = ['skills:skills']\n\n[[packs]]\nname = 'mine'\ndescription = 'Only here'\nskills = ['beta']\n")
+	e.add(t, false)
+	e.app.Gists = &fakeGists{files: map[string]string{gistA: manifest("theirs", e.origin, "gamma")}}
+	if _, err := e.app.Include(gistA); err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(e.p.Cwd, paths.ManifestName)
+	write(t, manifest, "")
+	a, err := OpenWith(e.p, e.app.Gists)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope, _ := a.ProjectScope()
+	if _, err := a.Toggle(scope, true, true, "@acme", "alpha", "@mine", "@pack-gamma"); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, manifest); got != "enabled = ['@acme', 'alpha', '@mine', '@pack-gamma']\n" {
+		t.Fatalf("the manifest lists what the local file switches off or defines, and a gist's pack:\n%s", got)
+	}
+	if got := a.Declared(scope).Skills; !slices.Equal(got, []string{"alpha", "beta", "gamma"}) {
+		t.Fatalf("the project switches on what the list names: %v", got)
+	}
+}
+
+func TestAManifestKeepsItsEnabledListThroughOtherWrites(t *testing.T) {
+	e := setup(t)
+	manifest := filepath.Join(e.p.Cwd, paths.ManifestName)
+	write(t, manifest, "enabled = ['@later']\n\n[[mcps]]\nname = 'local'\ncommand = ['npx', 'local-mcp']\n")
+	a, err := Open(e.p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope, _ := a.ProjectScope()
+	if report, err := a.Sync(scope, SyncOptions{}); err != nil || len(report.Notes) != 1 || !strings.Contains(report.Notes[0], "@later: in the enabled list") {
+		t.Fatalf("a name the catalog does not know is a note: %+v %v", report, err)
+	}
+	if _, err := a.Add(scope, AddRequest{Arg: e.origin, Skills: []string{"beta"}}); err != nil {
+		t.Fatalf("add -p: %v", err)
+	}
+	if _, err := a.Remove(scope, false, "mcp:local"); err != nil {
+		t.Fatalf("remove -p: %v", err)
+	}
+	if _, err := a.Toggle(scope, false, true, "skills:skills"); err != nil {
+		t.Fatalf("disable -p --save of the manifest's own source: %v", err)
+	}
+	got := read(t, manifest)
+	if !strings.Contains(got, "enabled = ['@later']") || !strings.Contains(got, "enabled = false") || strings.Contains(got, "local-mcp") {
+		t.Fatalf("the list stays:\n%s", got)
+	}
+	if reopened, err := Open(e.p); err != nil || !slices.Equal(reopened.Project.Enabled, []string{"@later"}) {
+		t.Fatalf("the manifest reads back: %v", err)
 	}
 }

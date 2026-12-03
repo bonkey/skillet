@@ -117,6 +117,7 @@ skillet disable mattpocock-skills/skills/engine  # every skill whose folder, as 
 skillet disable --regex 'engineering/(tdd|implement)$'  # every skill whose folder the expression matches
 skillet disable --save @craft            # and switch it off in the config, so sync keeps it off
 skillet enable -p @craft                 # in this project
+skillet enable -p --save skills:ponytail # and list it in the project's .skillet.toml, so sync -p keeps it on
 skillet run @craft -- claude             # only while the command runs; takes folders and --regex too
 skillet sync                             # enable what the config files switch on, repair the links
 skillet sync --clean                     # and disable what they switch off
@@ -274,9 +275,14 @@ item = "klmnopqrst"
   `claude-code` covers.
 - **Projects** may hold a `.skillet.toml` of the same shape: its entries join the catalog while
   you work in that project, where the global config wins a name clash, and its own entries are
-  what `sync -p` switches on there; a manifest flags only its own entries. The project is the
-  nearest directory up the tree with a `.skillet.toml`, or else with a git repository, or else
-  the working directory. MCP servers are global: a project cannot enable them, `skillet run` can.
+  what `sync -p` switches on there. Its `enabled` list names entries of the catalog, by the names
+  the commands take, that `sync -p` switches on there too, as `enable -p` does, whatever their
+  flags in the catalog say: `enabled = ["skills:wondel", "@craft"]` links every skill of the source
+  and of the pack, also those the catalog switches off. `enable -p --save` flags the manifest's
+  own entries and adds any other entry to the list; `disable -p --save` takes a listed name out.
+  The project is the nearest directory up the tree with a `.skillet.toml`, or else with a git
+  repository, or else the working directory. MCP servers are global: a project cannot enable
+  them, `skillet run` can.
 - **Gists**: `gist = "<id>"` names the gist `gist push`, `add --gist` and `gist pull` use; `includes = ["<id>"]`
   merges other catalogs into yours. Your own entries win a name clash, then the earlier include.
   Gists may include gists; each takes part once, so cycles are harmless. The `secrets` of an
@@ -302,7 +308,8 @@ url = "http://localhost:8080/tavily"
 ```
 
 `enable --save` and `disable --save` write `config.toml`; a name the local file defines or lists
-is refused, since the local file would win: change it there.
+is refused, since the local file would win: change it there. A project's `enabled` list is not
+refused: it wins in that project.
 
 ## How it works
 

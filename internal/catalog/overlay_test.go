@@ -27,6 +27,30 @@ func TestOverlayListsBelongToTheLocalFile(t *testing.T) {
 	}
 }
 
+func TestManifestTakesTheEnabledListOnly(t *testing.T) {
+	text := "enabled = ['skills:Axiom', '@ios']\n\n[[packs]]\nname = 'p'\ndescription = 'P'\nskills = ['a']\n"
+	c, err := ParseManifest([]byte(text))
+	if err != nil || !reflect.DeepEqual(c.Enabled, []string{"skills:Axiom", "@ios"}) {
+		t.Fatalf("a manifest holds the enabled list: %+v %v", c, err)
+	}
+	if data, err := c.Encode(); err != nil || !strings.HasPrefix(string(data), "agents = ['claude-code']\nenabled = ['skills:Axiom', '@ios']\n\n[[packs]]") {
+		t.Errorf("the list is written among the top-level keys:\n%s %v", data, err)
+	}
+	if _, err := Parse([]byte(text)); err == nil || !strings.Contains(err.Error(), "the enabled and disabled lists belong in config.local.toml") {
+		t.Errorf("config.toml still rejects the list: %v", err)
+	}
+	if _, err := ParseManifest([]byte("disabled = ['a']\n")); err == nil || !strings.Contains(err.Error(), "the disabled list belongs in config.local.toml") {
+		t.Errorf("a manifest rejects the disabled list: %v", err)
+	}
+	file := writeTemp(t, text)
+	if c, err := LoadManifest(file); err != nil || len(c.Enabled) != 2 {
+		t.Errorf("LoadManifest reads the list: %+v %v", c, err)
+	}
+	if _, err := Load(file); err == nil || !strings.Contains(err.Error(), "config.local.toml") {
+		t.Errorf("Load reads a catalog file, which takes no list: %v", err)
+	}
+}
+
 func TestOverlayReplacesAndAdds(t *testing.T) {
 	base, err := Parse([]byte(`
 agents = ['codex']

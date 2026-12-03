@@ -71,7 +71,10 @@ or `disable`, to tell what an agent has.
 Every entry of `~/.config/skillet/config.toml`, and of a project's `.skillet.toml`, is on unless
 it carries `enabled = false`. `skillet sync` enables what is on again, so disabling such an entry
 lasts until the next sync, and the command prints a `note` that says so. `disable --save` switches
-it off in the file for good; do that only when the user asks for it. `~/.config/skillet/config.local.toml`,
+it off in the file for good; do that only when the user asks for it. In a project, `enable -p --save`
+of a catalog entry that `.skillet.toml` does not define adds it to that file's `enabled` list, so
+`sync -p` keeps it on there even when the catalog switches it off; `disable -p --save` takes it out
+again. `~/.config/skillet/config.local.toml`,
 when present, overrides `config.toml` on this machine; it is the user's file too, never edit it.
 
 When the request names no scope, prefer `-p` for skills a task needs and the global scope for
@@ -174,5 +177,6 @@ running in; suggest the command to the user.
 | `extra <names>: enabled in <scope> but switched off …` | `sync` found skills or servers that are enabled although the scope's config file switches them off. They stay enabled. | Nothing, unless the user wants only what the file switches on: then `skillet sync --clean`, with their consent. |
 | `unknown skill "<name>"` or `unknown pack "<name>"` | The name is not in the catalog. | Check `skillet list --json`. If the skill is not there, adding it with `skillet add` is the user's call. |
 | `the home directory cannot be a project` | `-p` was used in `~`. | Use the global scope, or change to the project directory. |
+| `note <names>: in the enabled list of …/.skillet.toml, but not in the catalog` | The project lists entries this machine's catalog lacks. `sync -p` skips them. | Tell the user. Adding the source with `skillet add` is the user's call. |
 | `warning: gist …` | An included gist could not be reached; its cached copy is in use. | Carry on. Mention it if the user expected fresh data. |
 | `skillet: command not found` | skillet is not installed. | Ask the user to install it: `mise use -g github:bonkey/skillet` or `go install github.com/bonkey/skillet@latest`. |
