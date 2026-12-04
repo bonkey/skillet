@@ -324,7 +324,8 @@ refused: it wins in that project.
 - skillet uses a clone only when its origin is the repository of the source's url, compared without
   scheme, case, `.git` and a trailing slash. A directory that holds a clone of another repository,
   such as the clone of a source whose name differs only in case on macOS, counts as a clone that
-  failed: `sync` leaves it as it is and links nothing from it.
+  failed: `sync` leaves it as it is and links nothing from it. `update` leaves such a clone alone
+  when it belongs to another source, rather than pointing it at this source's url.
 - An enabled skill is a symlink in every agent directory, such as `~/.claude/skills/<name>` or a
   project's `.agents/skills/<name>`, that points straight into the clone with an absolute path. The
   whole skill folder is linked, and enabling or disabling works offline. An enabled server is an

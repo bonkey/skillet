@@ -1049,6 +1049,23 @@ func (a *App) Update(check bool) ([]SourceUpdate, error) {
 	return updates, err
 }
 
+// cloneOwner names a catalog source whose url is the origin of name's clone.
+// On a case-insensitive file system, sources whose names differ only in case
+// share a directory; the clone belongs to both, and re-pointing it for one
+// takes it from the other.
+func (a *App) cloneOwner(name, origin string) string {
+	for _, other := range a.SourceNames() {
+		if other == name {
+			continue
+		}
+		url := a.Catalog.Sources[other].URL
+		if source.SameRepo(origin, url) || source.SameRepo(origin, source.CloneURL(url, "ssh")) {
+			return other
+		}
+	}
+	return ""
+}
+
 func (a *App) updateSource(name string, check bool) SourceUpdate {
 	update := SourceUpdate{Source: name}
 	src, dir := a.Catalog.Sources[name], a.Paths.RepoDir(name)
@@ -1056,6 +1073,13 @@ func (a *App) updateSource(name string, check bool) SourceUpdate {
 	if cloned || err != nil {
 		update.Cloned, update.Err = cloned, err
 		return update
+	}
+	// A foreign clone owned by another source is shared; leave it where it is.
+	if foreign, ok := a.Index.Foreign[name]; ok {
+		if owner := a.cloneOwner(name, foreign.Origin); owner != "" {
+			update.Err = fmt.Errorf("%s holds the clone of %s; update left it alone", dir, owner)
+			return update
+		}
 	}
 	old, err := source.Head(dir)
 	if err != nil {

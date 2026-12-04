@@ -819,6 +819,55 @@ func TestAProjectSourceNamedLikeACatalogSourceInAnotherCaseKeepsOffItsClone(t *t
 	}
 }
 
+func TestUpdateLeavesTheCloneOfAnotherSourceAlone(t *testing.T) {
+	e := setup(t)
+	e.open(t, fmt.Sprintf("agents = ['claude-code']\n\n[[skills]]\nname = 'acme'\nurl = %q\npath = 'skills'\n", e.origin))
+	// A case-insensitive file system finds acme's clone for Acme; elsewhere
+	// Acme gets a clone of the same repository. Either way the clone belongs
+	// to acme, not to the project's source of the same name in another case.
+	if _, err := os.Stat(e.p.RepoDir("Acme")); os.IsNotExist(err) {
+		if err := source.Clone(e.origin, "", e.p.RepoDir("Acme")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := filepath.Join(e.p.Home, "other")
+	write(t, filepath.Join(other, "skills", "alpha", "SKILL.md"), "---\nname: alpha\ndescription: The other alpha\n---\n")
+	git(t, other, "init", "-q", "-b", "main")
+	git(t, other, "add", "-A")
+	git(t, other, "commit", "-q", "-m", "init")
+	write(t, filepath.Join(e.p.Cwd, paths.ManifestName), fmt.Sprintf(
+		"enabled = ['skills:Acme']\n\n[[skills]]\nname = 'Acme'\nurl = %q\npath = 'skills'\n", other))
+
+	for _, check := range []bool{true, false} {
+		a, err := Open(e.p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		updates, err := a.Update(check)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var refused, owned SourceUpdate
+		for _, u := range updates {
+			switch u.Source {
+			case "Acme":
+				refused = u
+			case "acme":
+				owned = u
+			}
+		}
+		if refused.Err == nil || !strings.Contains(refused.Err.Error(), "holds the clone of acme") {
+			t.Errorf("check=%v: Acme: %+v", check, refused)
+		}
+		if owned.Err != nil {
+			t.Errorf("check=%v: acme: %+v", check, owned)
+		}
+		if got := originOf(t, e.p.RepoDir("acme")); got != e.origin {
+			t.Errorf("check=%v: acme's origin: %s", check, got)
+		}
+	}
+}
+
 func TestSyncReportsSkillsMissingFromTheirSource(t *testing.T) {
 	e := setup(t)
 	e.add(t, true)

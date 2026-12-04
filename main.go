@@ -1133,7 +1133,9 @@ func updateCmd() *cobra.Command {
 		Long: `Fetch all sources, report changed skills and move the clones forward.
 
 Each clone fetches from its source's url, with the config's git_protocol
-applied, and missing clones are created.`,
+applied, and missing clones are created. A clone that belongs to another
+source, such as one shared with a source whose name differs only in case,
+is left alone.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := open()
