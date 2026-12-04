@@ -119,6 +119,13 @@ func (a *App) Save() error {
 func (a *App) Reindex() error {
 	idx, err := source.LoadIndex(a.Paths, a.Catalog)
 	a.Index = idx
+	if idx != nil {
+		// A source whose clone counts now has not failed.
+		maps.DeleteFunc(a.cloneFailed, func(name, _ string) bool {
+			_, ok := idx.Sources[name]
+			return ok
+		})
+	}
 	if expandErr := a.expand(); err == nil {
 		err = expandErr
 	}
@@ -463,19 +470,28 @@ func (a *App) needed(scope Scope) map[string]bool {
 }
 
 // cloneMissing clones the sources that have no clone yet, so that a catalog
-// file alone is enough to enable its skills. It returns the sources whose
-// clone failed; cloneFailed holds why.
+// file alone is enough to enable its skills. A source whose directory holds
+// a clone of another repository fails, and the clone stays as it is. It
+// returns the sources whose clone failed; cloneFailed holds why.
 func (a *App) cloneMissing() (failed []string, err error) {
+	if a.cloneFailed == nil {
+		a.cloneFailed = map[string]string{}
+	}
 	var missing []string
 	for _, name := range a.SourceNames() {
-		if _, tried := a.cloneFailed[name]; !tried {
-			if _, err := os.Stat(a.Paths.RepoDir(name)); os.IsNotExist(err) {
-				missing = append(missing, name)
-			}
+		if _, tried := a.cloneFailed[name]; tried {
+			continue
+		}
+		dir := a.Paths.RepoDir(name)
+		if foreign, ok := a.Index.Foreign[name]; ok {
+			a.cloneFailed[name] = fmt.Sprintf("%s could not be cloned: %s holds a clone of %s", name, dir, foreign.Origin)
+			failed = append(failed, name)
+		} else if _, err := os.Stat(dir); os.IsNotExist(err) {
+			missing = append(missing, name)
 		}
 	}
 	if len(missing) == 0 {
-		return nil, nil
+		return failed, nil
 	}
 	errs := make([]error, len(missing))
 	parallel(len(missing), func(i int) {
@@ -484,9 +500,6 @@ func (a *App) cloneMissing() (failed []string, err error) {
 	})
 	for i, err := range errs {
 		if err != nil {
-			if a.cloneFailed == nil {
-				a.cloneFailed = map[string]string{}
-			}
 			a.cloneFailed[missing[i]] = fmt.Sprintf("%s could not be cloned: %v", missing[i], err)
 			failed = append(failed, missing[i])
 		}
@@ -1060,8 +1073,16 @@ func (a *App) updateSource(name string, check bool) SourceUpdate {
 		update.Err = err
 		return update
 	}
-	for _, skill := range src.Skills {
+	// A clone of another repository is compared where it held the skills.
+	skills, foreign := src.Skills, a.Index.Foreign[name]
+	if foreign.SourceIndex != nil && src.All {
+		skills = slices.Sorted(maps.Keys(foreign.Skills))
+	}
+	for _, skill := range skills {
 		found, ok := a.Index.Lookup(a.Catalog, skill)
+		if foreign.SourceIndex != nil {
+			found.Skill, ok = foreign.Skills[skill]
+		}
 		if !ok {
 			continue
 		}

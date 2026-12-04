@@ -142,9 +142,10 @@ The links are the state. `enable` and `disable` create and remove links, and ent
 MCP configs; with `--save` they also flip the entry's `enabled` flag in the config file. Every entry
 of a config file is on unless it says `enabled = false`: `sync` enables what is on, clones sources
 that have no clone yet, gives every agent directory the same links and lets a link follow a skill
-that moved inside its source. A source that cannot be cloned is a note, except that `sync -p`, and
-`sync` in a project, exit with status 1 when the project switches the source on, after linking the
-rest. What is enabled although its config file switches it off stays, and
+that moved inside its source. A source that cannot be cloned, or whose directory holds a clone of
+another repository, is a note, except that `sync -p`, and `sync` in a project, exit with status 1
+when the project switches the source on, after linking the rest. What is enabled although its
+config file switches it off stays, and
 `sync` reports it as `extra`; `sync --clean` disables it. Commands print what they changed in two tables with
 one column per agent: one row per skill, named by its folder inside the clones and, when the folder
 has another name, by the skill's name in parentheses, and one row per server, grouped under their
@@ -320,6 +321,10 @@ refused: it wins in that project.
 
 - Each source is shallow-cloned into `~/.local/share/skillet/repos/<name>`. A `SKILL.md` URL gets
   a local repository there instead, with one commit per version of the file skillet downloaded.
+- skillet uses a clone only when its origin is the repository of the source's url, compared without
+  scheme, case, `.git` and a trailing slash. A directory that holds a clone of another repository,
+  such as the clone of a source whose name differs only in case on macOS, counts as a clone that
+  failed: `sync` leaves it as it is and links nothing from it.
 - An enabled skill is a symlink in every agent directory, such as `~/.claude/skills/<name>` or a
   project's `.agents/skills/<name>`, that points straight into the clone with an absolute path. The
   whole skill folder is linked, and enabling or disabling works offline. An enabled server is an

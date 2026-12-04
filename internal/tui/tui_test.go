@@ -30,7 +30,8 @@ func model(t *testing.T) *Model {
 		os.MkdirAll(filepath.Join(clone, name), 0o755)
 		os.WriteFile(filepath.Join(clone, name, "SKILL.md"), []byte("---\nname: "+name+"\ndescription: The "+name+" skill\n---\n"), 0o644)
 	}
-	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init"}} {
+	// A clone of the source's URL, as skillet makes it.
+	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "https://github.com/acme/skills.git"}, {"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init"}} {
 		if out, err := exec.Command("git", append([]string{"-C", clone}, args...)...).CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}

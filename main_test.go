@@ -10,6 +10,7 @@ import (
 	"github.com/bonkey/skillet/internal/app"
 	"github.com/bonkey/skillet/internal/catalog"
 	"github.com/bonkey/skillet/internal/paths"
+	"github.com/bonkey/skillet/internal/source"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
 )
@@ -311,5 +312,44 @@ func TestSyncInAProjectFailsWhenASourceItSwitchesOnCannotBeCloned(t *testing.T) 
 	output(t, func() { err = cmd.Execute() })
 	if err != nil {
 		t.Errorf("skillet sync -g notes the failure: %v", err)
+	}
+}
+
+func TestSyncInAProjectFailsWhenTheDirectoryOfASourceHoldsAnotherRepository(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("XDG_DATA_HOME", "")
+	other := filepath.Join(home, "other")
+	project := filepath.Join(home, "work", "app")
+	for file, content := range map[string]string{
+		filepath.Join(other, "skills", "alpha", "SKILL.md"):      "---\nname: alpha\ndescription: A\n---\n",
+		filepath.Join(home, ".config", "skillet", "config.toml"): "agents = ['claude-code']\n",
+		filepath.Join(project, paths.ManifestName): "enabled = ['skills:theirs']\n\n[[skills]]\nname = 'theirs'\nurl = '" +
+			filepath.Join(home, "nowhere") + "'\npath = 'skills'\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clone := filepath.Join(home, ".local", "share", "skillet", "repos", "theirs")
+	if err := source.Clone(other, "", clone); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(project)
+	for _, args := range [][]string{{"sync", "-p"}, {"sync"}} {
+		cmd := root()
+		cmd.SetArgs(args)
+		var err error
+		output(t, func() { err = cmd.Execute() })
+		if want := "theirs could not be cloned: " + clone + " holds a clone of " + other; err == nil || err.Error() != want {
+			t.Errorf("skillet %s: got %v, want %s", strings.Join(args, " "), err, want)
+		}
+		if _, err := os.Lstat(filepath.Join(project, ".claude", "skills", "alpha")); !os.IsNotExist(err) {
+			t.Errorf("skillet %s links from the clone", strings.Join(args, " "))
+		}
 	}
 }

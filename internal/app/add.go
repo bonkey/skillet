@@ -166,18 +166,18 @@ func (a *App) add(scope Scope, req AddRequest) (AddReport, error) {
 
 // addSource records the skills of a source in target, the catalog of the
 // scope's config file. A clone of the repository is used to check what the
-// source offers: one the catalog has, or else a new one, which becomes the
-// source's clone. A path to one skill folder takes that skill from the whole
-// repository; a path to a directory of skills becomes the source's path.
+// source offers: one the catalog has and the index counts, or else a new
+// one, which becomes the source's clone. A path to one skill folder takes
+// that skill from the whole repository; a path to a directory of skills
+// becomes the source's path.
 // The source of a SKILL.md URL is named after its skill; a new URL for a
 // skill that the config file takes from another SKILL.md URL replaces that
 // URL.
 func (a *App) addSource(scope Scope, target *catalog.Catalog, spec source.Spec, skills []string, report *AddReport) error {
 	dir := ""
 	for _, name := range a.SourceNames() {
-		clone := a.Paths.RepoDir(name)
-		if _, err := os.Stat(clone); err == nil && source.SameRepo(a.Catalog.Sources[name].URL, spec.URL) {
-			dir = clone
+		if _, ok := a.Index.Sources[name]; ok && source.SameRepo(a.Catalog.Sources[name].URL, spec.URL) {
+			dir = a.Paths.RepoDir(name)
 			break
 		}
 	}

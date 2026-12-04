@@ -950,7 +950,8 @@ Every entry of config.toml is on unless its "enabled" flag is false; the
 project's .skillet.toml switches on its own entries. Sources without a clone
 are cloned, every agent directory gets the same links, and a link follows a
 skill that moved inside its source. When a source the project switches on
-cannot be cloned, sync links the rest and exits with status 1. What is
+cannot be cloned, or its directory holds a clone of another repository, sync
+links the rest and exits with status 1. What is
 enabled although its config file switches it off stays and is reported as
 "extra"; --clean disables it.
 --disable-skills unlinks every skill skillet manages in the scope and

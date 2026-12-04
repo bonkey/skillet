@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/bonkey/skillet/internal/catalog"
@@ -216,6 +217,46 @@ func TestIndexBuildsAndRebuilds(t *testing.T) {
 	idx, _ = LoadIndex(p, c)
 	if _, ok := idx.Lookup(c, "alpha"); ok {
 		t.Error("a path without the skill must not resolve it")
+	}
+}
+
+func TestIndexCountsTheClonesOfTheSourcesRepository(t *testing.T) {
+	origin := remote(t)
+	p := paths.Paths{Data: t.TempDir()}
+	for _, name := range []string{"skills", "ssh", "other"} {
+		if err := Clone(origin, "", p.RepoDir(name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitT(t, p.RepoDir("ssh"), "remote", "set-url", "origin", "git@github.com:acme/skills.git")
+	c := catalog.New()
+	// Another case, .git and a trailing slash name the repository of the
+	// clone's origin; so does the https form of its SSH URL.
+	c.Sources["skills"] = &catalog.Source{URL: strings.ToUpper(origin) + ".git/", Skills: []string{"alpha"}}
+	c.Sources["ssh"] = &catalog.Source{URL: "https://www.github.com/acme/skills", Skills: []string{"beta"}}
+	c.Sources["other"] = &catalog.Source{URL: "https://github.com/acme/other.git", All: true}
+
+	idx, err := LoadIndex(p, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, skill := range []string{"alpha", "beta"} {
+		if _, ok := idx.Lookup(c, skill); !ok {
+			t.Errorf("%s is not found in its clone", skill)
+		}
+	}
+	foreign, ok := idx.Foreign["other"]
+	if _, indexed := idx.Sources["other"]; indexed || !ok || foreign.Origin != origin || len(foreign.Skills) != 2 {
+		t.Fatalf("the clone of another repository: indexed %v, foreign %+v", indexed, foreign)
+	}
+	if idx, _ = LoadIndex(p, c); idx.Foreign["other"].SourceIndex == nil {
+		t.Error("the cached index checks the clone again")
+	}
+
+	// The clone counts once the source names its repository.
+	c.Sources["other"].URL = origin
+	if idx, _ = LoadIndex(p, c); len(idx.Foreign) != 0 || idx.Sources["other"] == nil {
+		t.Errorf("foreign %+v", idx.Foreign)
 	}
 }
 

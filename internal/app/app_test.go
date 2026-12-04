@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/bonkey/skillet/internal/paths"
+	"github.com/bonkey/skillet/internal/source"
 )
 
 func write(t *testing.T, file, content string) {
@@ -739,6 +740,83 @@ func TestSyncFailsForTheSourcesAProjectSwitchesOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(t, report, nil)
+}
+
+func TestSyncNeverUsesTheCloneOfAnotherRepository(t *testing.T) {
+	e := setup(t)
+	fakeGitHub(t, e)
+	url := "https://github.com/acme/other.git"
+	write(t, e.p.ConfigFile(), "agents = ['claude-code']\n")
+	write(t, filepath.Join(e.p.Cwd, paths.ManifestName), fmt.Sprintf(
+		"enabled = ['skills:theirs']\n\n[[skills]]\nname = 'theirs'\nurl = %q\npath = 'skills'\n", url))
+	clone := e.p.RepoDir("theirs")
+	if err := source.Clone(e.origin, "", clone); err != nil {
+		t.Fatal(err)
+	}
+	want := "theirs could not be cloned: " + clone + " holds a clone of " + e.origin
+
+	a, err := Open(e.p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope, _ := a.ProjectScope()
+	report, err := a.Sync(scope, SyncOptions{})
+	if err != nil || !reflect.DeepEqual(report.Failed, []string{want}) {
+		t.Fatalf("failed: %q %v", report.Failed, err)
+	}
+	if isLink(filepath.Join(e.p.Cwd, ".claude", "skills", "alpha")) {
+		t.Error("nothing is linked from the clone")
+	}
+	if originOf(t, clone) != e.origin {
+		t.Error("the clone stays as it is")
+	}
+	if add, err := a.Add(scope, AddRequest{Arg: url}); err == nil {
+		t.Errorf("add checks the source in a clone of its own: %+v", add)
+	}
+
+	if a, err = Open(e.p); err != nil {
+		t.Fatal(err)
+	}
+	global, err := a.Sync(a.Global(), SyncOptions{})
+	if err != nil || len(global.Failed) != 0 || !reflect.DeepEqual(global.Notes, []string{want}) {
+		t.Errorf("the global scope notes it: %q %q %v", global.Failed, global.Notes, err)
+	}
+}
+
+func TestAProjectSourceNamedLikeACatalogSourceInAnotherCaseKeepsOffItsClone(t *testing.T) {
+	e := setup(t)
+	e.open(t, fmt.Sprintf("agents = ['claude-code']\n\n[[skills]]\nname = 'acme'\nurl = %q\npath = 'skills'\n", e.origin))
+	// A case-insensitive file system finds acme's clone for Acme; elsewhere
+	// Acme gets a clone of the same repository.
+	if _, err := os.Stat(e.p.RepoDir("Acme")); os.IsNotExist(err) {
+		if err := source.Clone(e.origin, "", e.p.RepoDir("Acme")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, filepath.Join(e.p.Cwd, paths.ManifestName), fmt.Sprintf(
+		"enabled = ['skills:Acme']\n\n[[skills]]\nname = 'Acme'\nurl = %q\npath = 'skills'\n", filepath.Join(e.p.Home, "nowhere", "Acme")))
+
+	a, err := Open(e.p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope, _ := a.ProjectScope()
+	report, err := a.Sync(scope, SyncOptions{})
+	if err != nil || len(report.Failed) != 1 || !strings.HasPrefix(report.Failed[0], "Acme could not be cloned: ") {
+		t.Fatalf("failed: %q %v", report.Failed, err)
+	}
+	if isLink(filepath.Join(e.p.Cwd, ".claude", "skills", "alpha")) {
+		t.Error("nothing is linked for Acme")
+	}
+	if got := a.Catalog.Sources["acme"].Skills; !reflect.DeepEqual(got, []string{"alpha", "beta"}) {
+		t.Errorf("acme keeps its skills: %q", got)
+	}
+	if report, err := a.Sync(a.Global(), SyncOptions{Remove: true}); err != nil || len(report.Actions) != 0 {
+		t.Errorf("the global scope keeps acme's links: %+v %v", report.Actions, err)
+	}
+	if originOf(t, e.p.RepoDir("acme")) != e.origin {
+		t.Error("acme's clone stays as it is")
+	}
 }
 
 func TestSyncReportsSkillsMissingFromTheirSource(t *testing.T) {
