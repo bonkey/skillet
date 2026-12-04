@@ -3,6 +3,7 @@ package main
 import (
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -274,5 +275,41 @@ func TestPrintTablesListsOffPacksAndUnmanagedEntries(t *testing.T) {
 	}, "\n")
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestSyncInAProjectFailsWhenASourceItSwitchesOnCannotBeCloned(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("XDG_DATA_HOME", "")
+	project := filepath.Join(home, "work", "app")
+	for file, content := range map[string]string{
+		filepath.Join(home, ".config", "skillet", "config.toml"): "agents = ['claude-code']\n",
+		filepath.Join(project, paths.ManifestName):               "[[skills]]\nname = 'gone'\nurl = '" + filepath.Join(home, "nowhere") + "'\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(project)
+	for _, args := range [][]string{{"sync", "-p"}, {"sync"}} {
+		cmd := root()
+		cmd.SetArgs(args)
+		var err error
+		output(t, func() { err = cmd.Execute() })
+		if err == nil || !strings.HasPrefix(err.Error(), "gone could not be cloned: ") {
+			t.Errorf("skillet %s: %v", strings.Join(args, " "), err)
+		}
+	}
+	cmd := root()
+	cmd.SetArgs([]string{"sync", "-g"})
+	var err error
+	output(t, func() { err = cmd.Execute() })
+	if err != nil {
+		t.Errorf("skillet sync -g notes the failure: %v", err)
 	}
 }

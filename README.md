@@ -142,7 +142,9 @@ The links are the state. `enable` and `disable` create and remove links, and ent
 MCP configs; with `--save` they also flip the entry's `enabled` flag in the config file. Every entry
 of a config file is on unless it says `enabled = false`: `sync` enables what is on, clones sources
 that have no clone yet, gives every agent directory the same links and lets a link follow a skill
-that moved inside its source. What is enabled although its config file switches it off stays, and
+that moved inside its source. A source that cannot be cloned is a note, except that `sync -p`, and
+`sync` in a project, exit with status 1 when the project switches the source on, after linking the
+rest. What is enabled although its config file switches it off stays, and
 `sync` reports it as `extra`; `sync --clean` disables it. Commands print what they changed in two tables with
 one column per agent: one row per skill, named by its folder inside the clones and, when the folder
 has another name, by the skill's name in parentheses, and one row per server, grouped under their

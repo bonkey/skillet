@@ -5,6 +5,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -52,9 +53,9 @@ type App struct {
 	Warnings []string   // problems with included gists
 	// pendingSecrets holds values an import found before they are saved.
 	pendingSecrets secrets.Store
-	// cloneFailed names the sources whose clone failed; sync does not try
-	// them again, so syncing two scopes reports a failure once.
-	cloneFailed map[string]bool
+	// cloneFailed maps the sources whose clone failed to the reason; sync
+	// does not try them again, so syncing two scopes clones once.
+	cloneFailed map[string]string
 }
 
 func Open(p paths.Paths) (*App, error) { return OpenWith(p, gist.GH{}) }
@@ -295,6 +296,9 @@ type SyncReport struct {
 	MissingSecrets map[string][]string
 	// Notes are remarks for the user, such as servers a project cannot enable.
 	Notes []string
+	// Failed holds why the sources a project switches on could not be
+	// cloned. A clone that fails for another source is a note.
+	Failed []string
 }
 
 type SyncOptions struct {
@@ -382,7 +386,20 @@ func (a *App) Sync(scope Scope, opt SyncOptions) (SyncReport, error) {
 		report.Notes = append(report.Notes, fmt.Sprintf("%s: on in %s, so `skillet sync` enables them again; `disable --save` switches them off there",
 			strings.Join(back, ", "), a.configOf(scope)))
 	}
-	report.Notes = append(report.Notes, failed...)
+	needed := map[string]bool{}
+	if scope.Project && a.Project != nil {
+		needed = a.needed(scope)
+		for _, name := range slices.Sorted(maps.Keys(a.cloneFailed)) {
+			if needed[name] {
+				report.Failed = append(report.Failed, a.cloneFailed[name])
+			}
+		}
+	}
+	for _, name := range failed {
+		if !needed[name] {
+			report.Notes = append(report.Notes, a.cloneFailed[name])
+		}
+	}
 	if scope.Project && a.Project != nil {
 		if _, unknown := a.listed(); len(unknown) > 0 {
 			report.Notes = append(report.Notes, fmt.Sprintf("%s: in the enabled list of %s, but not in the catalog",
@@ -392,13 +409,69 @@ func (a *App) Sync(scope Scope, opt SyncOptions) (SyncReport, error) {
 	return report, err
 }
 
+// needed names the sources a project switches on: those its manifest
+// defines and leaves on, those its enabled list and packs name, and those of
+// the skills it declares. It finds a source without a clone too, although
+// the catalog knows none of its skills then.
+func (a *App) needed(scope Scope) map[string]bool {
+	needed := map[string]bool{}
+	// add marks the source a name or the source of a skill reference stands for.
+	add := func(name string) {
+		if _, from := catalog.SplitRef(name); from != "" {
+			name = from
+		}
+		if to, ok := a.Catalog.Aliases[name]; ok {
+			name = to
+		}
+		if _, ok := a.Catalog.Sources[name]; ok {
+			needed[name] = true
+		}
+	}
+	for name, src := range a.Project.Sources {
+		if src.On() {
+			add(name)
+		}
+	}
+	var packs []string
+	for _, name := range a.Catalog.PackNames() {
+		if a.Catalog.PackOrigin[name] == paths.ManifestName && a.Catalog.Packs[name].On() {
+			packs = append(packs, name)
+		}
+	}
+	for _, entry := range a.Project.Enabled {
+		if pack, ok := strings.CutPrefix(entry, catalog.PackPrefix); ok {
+			packs = append(packs, pack)
+		} else if name, ok := strings.CutPrefix(entry, catalog.SourcePrefix); ok {
+			add(name)
+		} else if _, from := catalog.SplitRef(entry); from != "" {
+			add(entry)
+		}
+	}
+	for _, name := range packs {
+		if pack, ok := a.Catalog.Packs[name]; ok {
+			for _, member := range pack.Skills {
+				add(member)
+			}
+		}
+	}
+	for _, skill := range a.Declared(scope).Skills {
+		if name, ok := a.Catalog.SourceOf(skill); ok {
+			needed[name] = true
+		}
+	}
+	return needed
+}
+
 // cloneMissing clones the sources that have no clone yet, so that a catalog
-// file alone is enough to enable its skills. It returns the failures.
+// file alone is enough to enable its skills. It returns the sources whose
+// clone failed; cloneFailed holds why.
 func (a *App) cloneMissing() (failed []string, err error) {
 	var missing []string
 	for _, name := range a.SourceNames() {
-		if _, err := os.Stat(a.Paths.RepoDir(name)); os.IsNotExist(err) && !a.cloneFailed[name] {
-			missing = append(missing, name)
+		if _, tried := a.cloneFailed[name]; !tried {
+			if _, err := os.Stat(a.Paths.RepoDir(name)); os.IsNotExist(err) {
+				missing = append(missing, name)
+			}
 		}
 	}
 	if len(missing) == 0 {
@@ -412,10 +485,10 @@ func (a *App) cloneMissing() (failed []string, err error) {
 	for i, err := range errs {
 		if err != nil {
 			if a.cloneFailed == nil {
-				a.cloneFailed = map[string]bool{}
+				a.cloneFailed = map[string]string{}
 			}
-			a.cloneFailed[missing[i]] = true
-			failed = append(failed, fmt.Sprintf("%s could not be cloned: %v", missing[i], err))
+			a.cloneFailed[missing[i]] = fmt.Sprintf("%s could not be cloned: %v", missing[i], err)
+			failed = append(failed, missing[i])
 		}
 	}
 	return failed, a.Reindex()

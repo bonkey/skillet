@@ -184,7 +184,7 @@ func printProblems(report app.SyncReport) {
 		fmt.Printf("missing-secret mcp:%s is left as it is: no value for %s in the 1Password items or in %s\n",
 			name, strings.Join(report.MissingSecrets[name], ", "), "secrets.toml")
 	}
-	for _, note := range report.Notes {
+	for _, note := range append(report.Notes, report.Failed...) {
 		fmt.Println("note    ", tilde(note))
 	}
 }
@@ -949,8 +949,10 @@ func syncCmd() *cobra.Command {
 Every entry of config.toml is on unless its "enabled" flag is false; the
 project's .skillet.toml switches on its own entries. Sources without a clone
 are cloned, every agent directory gets the same links, and a link follows a
-skill that moved inside its source. What is enabled although its config
-file switches it off stays and is reported as "extra"; --clean disables it.
+skill that moved inside its source. When a source the project switches on
+cannot be cloned, sync links the rest and exits with status 1. What is
+enabled although its config file switches it off stays and is reported as
+"extra"; --clean disables it.
 --disable-skills unlinks every skill skillet manages in the scope and
 --disable-mcps removes every server entry it manages, except those of running
 sessions; --disable-all is both. The config files stay as they are, so the next
@@ -989,7 +991,13 @@ with --dry-run first.`,
 		for _, s := range scopes {
 			report, err := a.Sync(s, app.SyncOptions{DryRun: dryRun, Remove: clean, DisableAll: disableAll,
 				DisableSkills: disableSkills, DisableMCPs: disableMCPs, Purge: purge})
+			// The sources the project needs are the error, not notes.
+			failed := report.Failed
+			report.Failed = nil
 			printSync(a, report)
+			if err == nil && len(failed) > 0 {
+				err = errors.New(strings.Join(failed, "\n"))
+			}
 			if err != nil {
 				return err
 			}

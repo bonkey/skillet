@@ -177,6 +177,7 @@ running in; suggest the command to the user.
 | `extra <names>: enabled in <scope> but switched off …` | `sync` found skills or servers that are enabled although the scope's config file switches them off. They stay enabled. | Nothing, unless the user wants only what the file switches on: then `skillet sync --clean`, with their consent. |
 | `unknown skill "<name>"` or `unknown pack "<name>"` | The name is not in the catalog. | Check `skillet list --json`. If the skill is not there, adding it with `skillet add` is the user's call. |
 | `the home directory cannot be a project` | `-p` was used in `~`. | Use the global scope, or change to the project directory. |
+| `error: <source> could not be cloned: …` (exit status 1) | A source the project switches on has no clone: git cannot reach its URL. `sync -p` linked the project's other skills. | Show the message to the user. Fixing the source's URL or the access to its repository is the user's call. |
 | `note <names>: in the enabled list of …/.skillet.toml, but not in the catalog` | The project lists entries this machine's catalog lacks. `sync -p` skips them. | Tell the user. Adding the source with `skillet add` is the user's call. |
 | `warning: gist …` | An included gist could not be reached; its cached copy is in use. | Carry on. Mention it if the user expected fresh data. |
 | `skillet: command not found` | skillet is not installed. | Ask the user to install it: `mise use -g github:bonkey/skillet` or `go install github.com/bonkey/skillet@latest`. |

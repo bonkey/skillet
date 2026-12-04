@@ -676,6 +676,71 @@ func TestTheManifestEntryOfACatalogSourceSwitchesItOn(t *testing.T) {
 	}
 }
 
+func TestSyncFailsForTheSourcesAProjectSwitchesOn(t *testing.T) {
+	e := setup(t)
+	nowhere := func(name string) string { return filepath.Join(e.p.Home, "nowhere", name) }
+	write(t, e.p.ConfigFile(), fmt.Sprintf("agents = ['claude-code']\n\n"+
+		"[[skills]]\nname = 'listed'\nurl = %q\nenabled = false\n\n"+
+		"[[skills]]\nname = 'packed'\nurl = %q\nenabled = false\n\n"+
+		"[[skills]]\nname = 'unused'\nurl = %q\n\n"+
+		"[[packs]]\nname = 'p'\ndescription = 'P'\nskills = ['packed']\nenabled = false\n",
+		nowhere("listed"), nowhere("packed"), nowhere("unused")))
+	write(t, filepath.Join(e.p.Cwd, paths.ManifestName), fmt.Sprintf("enabled = ['skills:listed', '@p']\n\n"+
+		"[[skills]]\nname = 'own'\nurl = %q\n\n"+
+		"[[skills]]\nname = 'off'\nurl = %q\nenabled = false\n\n"+
+		"[[skills]]\nname = 'acme'\nurl = %q\n",
+		nowhere("own"), nowhere("off"), e.origin))
+	needed := []string{"listed", "own", "packed"}
+	check := func(t *testing.T, report SyncReport, notes []string) {
+		t.Helper()
+		if len(report.Failed) != len(needed) {
+			t.Fatalf("failed: %q", report.Failed)
+		}
+		for i, name := range needed {
+			if !strings.HasPrefix(report.Failed[i], name+" could not be cloned: ") {
+				t.Errorf("failed[%d] = %q, want %s", i, report.Failed[i], name)
+			}
+		}
+		if len(report.Notes) != len(notes) {
+			t.Fatalf("notes: %q", report.Notes)
+		}
+		for i, name := range notes {
+			if !strings.HasPrefix(report.Notes[i], name+" could not be cloned: ") {
+				t.Errorf("notes[%d] = %q, want %s", i, report.Notes[i], name)
+			}
+		}
+		if !isLink(filepath.Join(e.p.Cwd, ".claude", "skills", "alpha")) {
+			t.Error("the project's other skills are linked")
+		}
+	}
+
+	a, err := Open(e.p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope, _ := a.ProjectScope()
+	report, err := a.Sync(scope, SyncOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The clones the project does not need stay notes.
+	check(t, report, []string{"off", "unused"})
+
+	// `skillet sync` in a project syncs the global scope first, which tries
+	// every clone; the project's sync still fails for its own.
+	if a, err = Open(e.p); err != nil {
+		t.Fatal(err)
+	}
+	global, err := a.Sync(a.Global(), SyncOptions{})
+	if err != nil || len(global.Failed) != 0 || len(global.Notes) != 5 {
+		t.Fatalf("the global scope notes every failed clone: %q %q %v", global.Failed, global.Notes, err)
+	}
+	if report, err = a.Sync(scope, SyncOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	check(t, report, nil)
+}
+
 func TestSyncReportsSkillsMissingFromTheirSource(t *testing.T) {
 	e := setup(t)
 	e.add(t, true)
