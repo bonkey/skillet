@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"github.com/bonkey/skillet/internal/catalog"
 	"github.com/bonkey/skillet/internal/gist"
 	"github.com/bonkey/skillet/internal/paths"
+	"github.com/bonkey/skillet/internal/source"
 )
 
 // Included is one gist that takes part in the merged catalog.
@@ -70,9 +72,6 @@ func (a *App) merge() error {
 	for i, inc := range a.Included {
 		ids[i], catalogs[i] = inc.ID, inc.Catalog
 	}
-	if a.Project != nil {
-		ids, catalogs = append(ids, paths.ManifestName), append(catalogs, a.Project)
-	}
 	base := a.Local
 	if a.Overlay != nil {
 		var err error
@@ -80,15 +79,55 @@ func (a *App) merge() error {
 			return err
 		}
 	}
+	var aliases map[string]string
+	if a.Project != nil {
+		others, err := catalog.Merge(base, ids, catalogs)
+		if err != nil {
+			a.Catalog = others
+			return err
+		}
+		project, found := fold(others, a.Project)
+		ids, catalogs, aliases = append(ids, paths.ManifestName), append(catalogs, project), found
+	}
 	merged, err := catalog.Merge(base, ids, catalogs)
 	a.Catalog = merged
 	if err != nil {
 		return err
 	}
+	merged.Aliases = aliases
 	if a.Agents != nil {
 		merged.Agents = a.Agents
 	}
 	return a.expand()
+}
+
+// fold finds the sources of a manifest that c holds under another name: the
+// same repository, path and ref, in a source of c that takes all the skills
+// it offers. It returns the manifest without them, and their names in the
+// manifest mapped to their names in c, so that the two are one source with
+// one clone. A name that c holds too is left to the merge, where c wins.
+func fold(c, manifest *catalog.Catalog) (*catalog.Catalog, map[string]string) {
+	aliases := map[string]string{}
+	for name, src := range manifest.Sources {
+		if _, clash := c.Sources[name]; clash {
+			continue
+		}
+		for _, other := range slices.Sorted(maps.Keys(c.Sources)) {
+			if s := c.Sources[other]; s.All && source.SameRepo(s.URL, src.URL) && s.Path == src.Path && s.Ref == src.Ref {
+				aliases[name] = other
+				break
+			}
+		}
+	}
+	if len(aliases) == 0 {
+		return manifest, nil
+	}
+	rest := *manifest
+	rest.Sources = maps.Clone(manifest.Sources)
+	for name := range aliases {
+		delete(rest.Sources, name)
+	}
+	return &rest, aliases
 }
 
 // readGist returns the catalog of a gist. A failed download falls back to

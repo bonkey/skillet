@@ -48,3 +48,29 @@ func TestSkillReferencesNameTheirSource(t *testing.T) {
 		t.Errorf("pack skills are plain names: %v", got)
 	}
 }
+
+func TestAnAliasNamesItsSource(t *testing.T) {
+	c := sample()
+	c.Aliases = map[string]string{"theirs": "skills"}
+	c.Packs["project"] = &Pack{Description: "Project", Skills: []string{"theirs", "pr@own"}}
+
+	var s Set
+	if err := c.Enable(&s, "skills:theirs"); err != nil || !reflect.DeepEqual(c.Resolve(s), []string{"a", "b", "c"}) {
+		t.Fatalf("skills:theirs enables the source it names: %+v %v", s, err)
+	}
+	if err := c.Disable(&s, "skills:theirs"); err != nil || len(c.Resolve(s)) != 0 {
+		t.Fatalf("skills:theirs disables it: %+v %v", s, err)
+	}
+	if err := c.Enable(&s, "a@theirs"); err != nil || !reflect.DeepEqual(s.Skills, []string{"a@skills"}) {
+		t.Fatalf("a@theirs is recorded with the source's own name: %+v %v", s, err)
+	}
+	if got := c.PackSkills("project"); !reflect.DeepEqual(got, []string{"a", "b", "c", "pr"}) {
+		t.Errorf("an alias in a pack stands for every skill of the source: %v", got)
+	}
+	if err := c.SetFlag("skills:theirs", false); err != nil || c.Sources["skills"].On() {
+		t.Errorf("an alias flags the source: %v", err)
+	}
+	if err := c.Check([]string{"pr@theirs"}); err == nil {
+		t.Error("an alias names one source only")
+	}
+}

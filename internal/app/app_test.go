@@ -590,6 +590,92 @@ func TestProjectManifestIsACatalogOfItsOwn(t *testing.T) {
 	}
 }
 
+func TestAManifestSourceTheCatalogHasUnderAnotherName(t *testing.T) {
+	// The catalog's name sorts before the manifest's, then after it.
+	for _, name := range []string{"acme", "zeta"} {
+		t.Run(name, func(t *testing.T) {
+			e := setup(t)
+			e.open(t, fmt.Sprintf("agents = ['claude-code']\n\n[[skills]]\nname = %q\nurl = %q\npath = 'skills'\n", name, e.origin))
+			// The URL with .git names the same repository.
+			write(t, filepath.Join(e.p.Cwd, paths.ManifestName), fmt.Sprintf(
+				"enabled = ['skills:theirs', 'skills:nope']\n\n[[skills]]\nname = 'theirs'\nurl = %q\npath = 'skills'\n", e.origin+".git"))
+			a, err := Open(e.p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			scope, _ := a.ProjectScope()
+			report, err := a.Sync(scope, SyncOptions{})
+			if err != nil || len(report.Notes) != 1 || !strings.HasPrefix(report.Notes[0], "skills:nope:") {
+				t.Fatalf("only the name no source has is a note: %q %v", report.Notes, err)
+			}
+			for _, skill := range []string{"alpha", "beta"} {
+				want := filepath.Join(e.p.RepoDir(name), "skills", skill)
+				if got, _ := os.Readlink(filepath.Join(e.p.Cwd, ".claude", "skills", skill)); got != want {
+					t.Errorf("%s -> %q, want the catalog's clone", skill, got)
+				}
+			}
+			if _, err := os.Stat(e.p.RepoDir("theirs")); !os.IsNotExist(err) {
+				t.Error("the manifest's source has no clone of its own")
+			}
+			if report, err := a.Sync(a.Global(), SyncOptions{Remove: true}); err != nil || len(report.Actions) != 0 {
+				t.Errorf("the global scope keeps the catalog's skills: %+v %v", report.Actions, err)
+			}
+
+			if _, err := a.Remove(scope, true, "skills:theirs"); err != nil {
+				t.Fatalf("remove -p --sync of the manifest's name: %v", err)
+			}
+			if got := read(t, filepath.Join(e.p.Cwd, paths.ManifestName)); strings.Contains(got, "[[skills]]") {
+				t.Errorf("the manifest drops its source:\n%s", got)
+			}
+			if isLink(filepath.Join(e.p.Cwd, ".claude", "skills", "alpha")) || !isLink(filepath.Join(e.p.Home, ".claude", "skills", "alpha")) {
+				t.Error("the project's links go, the global ones stay")
+			}
+			if _, err := os.Stat(e.p.RepoDir(name)); err != nil {
+				t.Errorf("the catalog's clone stays: %v", err)
+			}
+		})
+	}
+}
+
+func TestTheManifestEntryOfACatalogSourceSwitchesItOn(t *testing.T) {
+	e := setup(t)
+	// The catalog switches its source off.
+	e.open(t, fmt.Sprintf("agents = ['claude-code']\n\n[[skills]]\nname = 'acme'\nurl = %q\npath = 'skills'\nenabled = false\n", e.origin))
+	manifest := filepath.Join(e.p.Cwd, paths.ManifestName)
+	table := fmt.Sprintf("[[skills]]\nname = 'theirs'\nurl = %q\npath = 'skills'\n", e.origin)
+	for _, c := range []struct {
+		text string
+		want []string
+	}{
+		{table, []string{"alpha", "beta"}},
+		{table + "only = ['alpha']\n", []string{"alpha"}},
+		{table + "only = [{ name = 'beta', enabled = false }]\n", []string{"alpha"}},
+		{table + "enabled = false\n", nil},
+		{"enabled = ['skills:theirs']\n\n" + table + "enabled = false\n", []string{"alpha", "beta"}},
+		{"[[packs]]\nname = 'off'\ndescription = 'Off'\nskills = ['beta']\nenabled = false\n\n" + table, []string{"alpha"}},
+	} {
+		write(t, manifest, c.text)
+		a, err := Open(e.p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		scope, _ := a.ProjectScope()
+		if got := a.Declared(scope).Skills; !slices.Equal(got, c.want) {
+			t.Errorf("%s\nswitches on %v, want %v", c.text, got, c.want)
+		}
+	}
+
+	// The same repository with another path is another source.
+	write(t, manifest, fmt.Sprintf("[[skills]]\nname = 'theirs'\nurl = %q\n", e.origin))
+	a, err := Open(e.p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := a.Catalog.Sources["theirs"]; !ok || len(a.Catalog.Aliases) != 0 {
+		t.Errorf("another path keeps the manifest's source: %v", a.Catalog.Aliases)
+	}
+}
+
 func TestSyncReportsSkillsMissingFromTheirSource(t *testing.T) {
 	e := setup(t)
 	e.add(t, true)

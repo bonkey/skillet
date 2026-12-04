@@ -58,6 +58,9 @@ func (a *App) Remove(scope Scope, sync bool, args ...string) (RemoveReport, erro
 		} else {
 			name := strings.TrimPrefix(entry, catalog.SourcePrefix)
 			delete(trial.Sources, name)
+			if to, ok := a.Catalog.Aliases[name]; ok {
+				name = to
+			}
 			for _, skill := range a.Catalog.Sources[name].Skills {
 				packs = append(packs, a.packsOf(skill, false)...)
 			}

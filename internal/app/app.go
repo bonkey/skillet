@@ -195,7 +195,7 @@ func (a *App) Declared(scope Scope) catalog.Set {
 		set := a.Catalog.Declared(func(origin string) bool { return origin == paths.ManifestName })
 		set.MCPs = nil
 		listed, _ := a.listed()
-		for _, skill := range listed {
+		for _, skill := range append(listed, a.folded()...) {
 			if !slices.Contains(set.Skills, skill) {
 				set.Skills = append(set.Skills, skill)
 			}
@@ -204,6 +204,29 @@ func (a *App) Declared(scope Scope) catalog.Set {
 		return set
 	}
 	return catalog.Set{}
+}
+
+// folded lists the skills that the manifest's entries for sources of the
+// catalog (see Catalog.Aliases) switch on, by the flags of those entries
+// rather than the catalog's. A skill that a pack of the manifest holds
+// follows that pack, as with the manifest's other sources.
+func (a *App) folded() []string {
+	var skills []string
+	for alias, name := range a.Catalog.Aliases {
+		own := a.Project.Sources[alias]
+		if !own.On() {
+			continue
+		}
+		for _, skill := range a.Catalog.Sources[name].Skills {
+			held := slices.ContainsFunc(a.Catalog.PackNames(), func(pack string) bool {
+				return a.Catalog.PackOrigin[pack] == paths.ManifestName && slices.Contains(a.Catalog.PackSkills(pack), skill)
+			})
+			if !held && own.SkillOn(skill) && (own.TakesAll() || slices.Contains(own.Skills, skill)) {
+				skills = append(skills, skill)
+			}
+		}
+	}
+	return skills
 }
 
 // listed resolves the manifest's enabled list to the skills that `enable -p`

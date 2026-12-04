@@ -21,7 +21,7 @@ func SplitRef(ref string) (name, source string) {
 func (c *Catalog) resolveRef(ref string) (string, bool) {
 	name, source := SplitRef(ref)
 	owner, ok := c.SourceOf(name)
-	return name, ok && (source == "" || source == owner)
+	return name, ok && (source == "" || c.sourceName(source) == owner)
 }
 
 // Qualify spells a reference with the skill's source.

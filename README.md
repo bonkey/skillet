@@ -275,7 +275,10 @@ item = "klmnopqrst"
   `claude-code` covers.
 - **Projects** may hold a `.skillet.toml` of the same shape: its entries join the catalog while
   you work in that project, where the global config wins a name clash, and its own entries are
-  what `sync -p` switches on there. Its `enabled` list names entries of the catalog, by the names
+  what `sync -p` switches on there. A source with the repository, `path` and `ref` of a catalog
+  source of another name that takes all its skills is that source: it uses the catalog's clone,
+  its name stands for that source, and its own flags decide what it switches on in the project.
+  Its `enabled` list names entries of the catalog, by the names
   the commands take, that `sync -p` switches on there too, as `enable -p` does, whatever their
   flags in the catalog say: `enabled = ["skills:wondel", "@craft"]` links every skill of the source
   and of the pack, also those the catalog switches off. `enable -p --save` flags the manifest's

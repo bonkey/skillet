@@ -172,7 +172,7 @@ func (c *Catalog) SetFlag(name string, on bool) error {
 		}
 		def.Enabled = flag(on)
 	case kindSource:
-		src, ok := c.Sources[rest]
+		src, ok := c.Sources[c.sourceName(rest)]
 		if !ok {
 			return fmt.Errorf("unknown source %q", rest)
 		}

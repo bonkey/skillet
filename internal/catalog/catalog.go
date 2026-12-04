@@ -82,6 +82,11 @@ type Catalog struct {
 	// project switches on.
 	Enabled  []string `toml:"-"`
 	Disabled []string `toml:"-"`
+	// Aliases maps the name a project's manifest gives a source of the
+	// catalog to the name the source has here. A name written
+	// "skills:alias", "skill@alias" or as a pack member stands for that
+	// source.
+	Aliases map[string]string `toml:"-"`
 
 	// SkillOrigin, SourceOrigin, MCPOrigin and PackOrigin name the gist an
 	// entry of a merged catalog was included from. Entries of the local
@@ -385,6 +390,15 @@ func writeFile(file string, data []byte) error {
 	return os.Rename(tmp, file)
 }
 
+// sourceName is the name the catalog gives a source that is named directly
+// or by an alias.
+func (c *Catalog) sourceName(name string) string {
+	if to, ok := c.Aliases[name]; ok {
+		return to
+	}
+	return name
+}
+
 // SourceOf names the source a skill comes from.
 func (c *Catalog) SourceOf(skill string) (string, bool) {
 	for name, src := range c.Sources {
@@ -427,7 +441,7 @@ func (c *Catalog) PackSkills(name string) []string {
 	}
 	var skills []string
 	for _, member := range pack.Skills {
-		if src, ok := c.Sources[member]; ok {
+		if src, ok := c.Sources[c.sourceName(member)]; ok {
 			for _, skill := range src.Skills {
 				skills = add(skills, skill)
 			}
@@ -488,7 +502,7 @@ func (c *Catalog) Enable(s *Set, names ...string) error {
 				s.MCPs = add(s.MCPs, rest)
 			}
 		case kindSource:
-			for _, skill := range c.Sources[rest].Skills {
+			for _, skill := range c.Sources[c.sourceName(rest)].Skills {
 				c.enableSkill(s, skill)
 			}
 		default:
@@ -524,7 +538,7 @@ func (c *Catalog) Disable(s *Set, names ...string) error {
 		case kindMCP:
 			s.MCPs = remove(s.MCPs, rest)
 		case kindSource:
-			for _, skill := range c.Sources[rest].Skills {
+			for _, skill := range c.Sources[c.sourceName(rest)].Skills {
 				s.Skills = removeRef(s.Skills, skill)
 			}
 		default:
@@ -548,7 +562,7 @@ func (c *Catalog) Check(names []string) error {
 				return fmt.Errorf("unknown mcp server %q", rest)
 			}
 		case kindSource:
-			if _, ok := c.Sources[rest]; !ok {
+			if _, ok := c.Sources[c.sourceName(rest)]; !ok {
 				return fmt.Errorf("unknown source %q", rest)
 			}
 		default:
