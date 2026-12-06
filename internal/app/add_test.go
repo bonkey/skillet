@@ -242,6 +242,40 @@ func TestAddServerURLKeepsItsSecret(t *testing.T) {
 	}
 }
 
+func TestAddReadsAURLAfterADoubleDashAsAURL(t *testing.T) {
+	e := setup(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{}}`)
+	}))
+	defer server.Close()
+	url := server.URL + "/mcp"
+	report, err := e.app.Add(e.app.Global(), AddRequest{Command: []string{url}, Name: "local"})
+	if err != nil || !reflect.DeepEqual(report.Added, []string{"mcp:local"}) {
+		t.Fatalf("report: %+v, %v", report, err)
+	}
+	if got := read(t, e.p.ConfigFile()); !strings.Contains(got, "url = '"+url+"'") || strings.Contains(got, "command") {
+		t.Fatalf("config:\n%s", got)
+	}
+
+	report, err = e.app.Add(e.app.Global(), AddRequest{Command: []string{"https://freehire.me/api/v1/mcp"}, MCP: true})
+	if err != nil || !reflect.DeepEqual(report.Added, []string{"mcp:freehire"}) {
+		t.Fatalf("a server after --: %+v, %v", report, err)
+	}
+	if again, err := e.app.Add(e.app.Global(), AddRequest{Arg: "https://freehire.me/api/v1/mcp", MCP: true}); err != nil || !reflect.DeepEqual(again.Present, []string{"mcp:freehire"}) {
+		t.Fatalf("the same URL is present: %+v, %v", again, err)
+	}
+}
+
+func TestAddFindsAServerWhoseWholeCommandIsTheURL(t *testing.T) {
+	e := setup(t)
+	e.open(t, "[[mcps]]\ncommand = ['https://freehire.me/api/v1/mcp']\n")
+	report, err := e.app.Add(e.app.Global(), AddRequest{Arg: "https://freehire.me/api/v1/mcp", MCP: true})
+	if err != nil || !reflect.DeepEqual(report.Present, []string{"mcp:mcp"}) || len(report.Added) > 0 {
+		t.Fatalf("report: %+v, %v", report, err)
+	}
+}
+
 func TestAddTellsAServerURLFromARepository(t *testing.T) {
 	e := setup(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

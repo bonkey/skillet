@@ -75,6 +75,18 @@ func TestRemoveWithSyncDisablesWhatItRemoved(t *testing.T) {
 	}
 }
 
+func TestRemoveFindsAServerByTheURLInItsCommand(t *testing.T) {
+	e := setup(t)
+	e.open(t, "[[mcps]]\ncommand = ['https://freehire.me/api/v1/mcp']\n")
+	report, err := e.app.Remove(e.app.Global(), false, "https://freehire.me/api/v1/mcp")
+	if err != nil || !reflect.DeepEqual(report.Removed, []string{"mcp:mcp"}) {
+		t.Fatalf("report: %+v, %v", report, err)
+	}
+	if got := read(t, e.p.ConfigFile()); strings.Contains(got, "freehire") {
+		t.Fatalf("the entry goes:\n%s", got)
+	}
+}
+
 func TestRemoveBySkillNameTakesItsSourceWhenItIsTheOnlyOne(t *testing.T) {
 	e := setup(t)
 	e.open(t, e.config("only = ['alpha', 'beta']", ""))

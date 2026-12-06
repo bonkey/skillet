@@ -119,12 +119,15 @@ func (a *App) removal(arg string) (string, error) {
 				}
 			}
 		}
-		if len(found) == 0 && (strings.HasPrefix(arg, "http://") || strings.HasPrefix(arg, "https://")) {
+		if len(found) == 0 && isWebURL(arg) {
 			// A URL in the catalog may hold a ${NAME} placeholder where arg
 			// holds the secret; the name guessed from the URL finds it then.
 			guess, _ := (&catalog.MCP{URL: arg}).GuessName()
 			for _, name := range a.Catalog.MCPNames() {
-				if a.Catalog.MCPs[name].URL == arg || name == guess {
+				def := a.Catalog.MCPs[name]
+				// A server whose whole command is the URL is the server with
+				// that URL.
+				if def.URL == arg || name == guess || len(def.Command) == 1 && def.Command[0] == arg {
 					found = append(found, catalog.MCPPrefix+name)
 				}
 			}

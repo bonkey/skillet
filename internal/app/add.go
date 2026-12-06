@@ -50,9 +50,9 @@ type AddReport struct {
 // With Gist set, config.toml goes to its gist as Push sends it.
 // A source is cloned to check the skills it offers. Unless MCP is set, a URL
 // is a source when git can read it and a server when an MCP server answers
-// there, a local directory that holds skills is a source, also as the one
-// word of a command, and any other command than `skills add` starts a
-// server.
+// there. A local directory that holds skills is a source, and a URL that is
+// the one word of a command is read as a URL; any other command than
+// `skills add` starts a server.
 func (a *App) Add(scope Scope, req AddRequest) (AddReport, error) {
 	if req.Gist && scope.Project {
 		return AddReport{}, fmt.Errorf("the gist holds config.toml, not %s; drop -p or --gist", paths.ManifestName)
@@ -78,10 +78,12 @@ func (a *App) add(scope Scope, req AddRequest) (AddReport, error) {
 	var report AddReport
 	var specs []source.Spec
 	skills, server := req.Skills, req.MCP
-	if !server && req.Arg == "" && len(req.Command) == 1 {
-		// A directory of skills starts no server.
-		if dir, err := filepath.Abs(req.Command[0]); err == nil && source.IsSkillDir(dir) {
+	if req.Arg == "" && len(req.Command) == 1 {
+		// A directory of skills starts no server, and a URL is no command.
+		if dir, err := filepath.Abs(req.Command[0]); err == nil && !server && source.IsSkillDir(dir) {
 			req.Arg, req.Command = dir, nil
+		} else if isWebURL(req.Command[0]) {
+			req.Arg, req.Command = req.Command[0], nil
 		}
 	}
 	switch {
@@ -110,7 +112,7 @@ func (a *App) add(scope Scope, req AddRequest) (AddReport, error) {
 		if err != nil {
 			return report, err
 		}
-		web := strings.HasPrefix(req.Arg, "http://") || strings.HasPrefix(req.Arg, "https://")
+		web := isWebURL(req.Arg)
 		switch {
 		case spec.Repo || catalog.IsSkillFile(spec.URL) || source.IsSkillDir(spec.URL) || source.IsRepo(spec.URL):
 			specs = append(specs, spec)
@@ -362,6 +364,11 @@ func (a *App) nameSource(target *catalog.Catalog, src *catalog.Source) error {
 	return fmt.Errorf("the names %s are taken; add the source by hand with a name of its own", strings.Join(names, ", "))
 }
 
+// isWebURL tells whether s is an http or https URL.
+func isWebURL(s string) bool {
+	return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")
+}
+
 // addServer records a server in config.toml, with the values of secret
 // looking URL parameters moved to secrets.toml.
 func (a *App) addServer(scope Scope, req AddRequest) (AddReport, error) {
@@ -399,9 +406,12 @@ func (a *App) addServer(scope Scope, req AddRequest) (AddReport, error) {
 	}
 	hidden := map[string]bool{}
 	def = hideSecrets(name, def, store, hidden)
-	for _, held := range a.Catalog.MCPNames() {
-		if def.URL == a.Catalog.MCPs[held].URL && slices.Equal(def.Command, a.Catalog.MCPs[held].Command) {
-			report.Present = []string{catalog.MCPPrefix + held}
+	for _, name := range a.Catalog.MCPNames() {
+		held := a.Catalog.MCPs[name]
+		// A server whose whole command is the URL is the server with that URL.
+		if def.URL == held.URL && slices.Equal(def.Command, held.Command) ||
+			def.URL != "" && len(held.Command) == 1 && held.Command[0] == def.URL {
+			report.Present = []string{catalog.MCPPrefix + name}
 			return report, nil
 		}
 	}

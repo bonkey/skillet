@@ -542,9 +542,10 @@ clone, and ` + "`skillet update`" + ` copies it again when it changed. A
 ` + "`skills add`" + ` command may follow --: its --skill and --all count, its other
 options are ignored.
 
-A URL that is not a git repository is an MCP server when one answers there,
-and a command after -- that is not ` + "`skills add`" + ` or a directory of skills
-starts a server; ` + "`skillet add mcp`" + ` takes a server without checking.
+A URL that is not a git repository is an MCP server when one answers there.
+A URL after -- is read as a URL; any other command after -- that is not
+` + "`skills add`" + ` or a directory of skills starts a server, and
+` + "`skillet add mcp`" + ` takes a server without checking.
 Values of URL parameters that look like secrets move to secrets.toml.
 
 add writes the config file, the project's .skillet.toml with -p and
@@ -657,8 +658,9 @@ func removeCmd() *cobra.Command {
 An argument is a source written "skills:<name>", a server written
 "mcp:<name>", or the bare name of either. A skill's name stands for its
 source when it is the only skill the source takes. A URL, owner/repo or
-path stands for the source of that repository, and a URL that is no
-source for the server with that URL or the name ` + "`skillet add`" + ` gives it.
+path stands for the source of that repository. A URL that is no source
+stands for the server with that URL, also when the URL is its whole command,
+or for the name ` + "`skillet add`" + ` gives it.
 
 remove writes the config file, the project's .skillet.toml with -p and
 config.toml otherwise, and keeps its comments and layout. What it removed

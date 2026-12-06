@@ -174,9 +174,9 @@ its clone, and `update` copies it again when it changed. It clones the
 source to check the skills and appends the entry to `config.toml`, or with `-p` to the project's
 `.skillet.toml`, where an existing entry changes only its `only` list. Comments stay: a list that
 holds comments is left for you to change. It links nothing. A URL where git finds no repository
-is a server when an MCP server answers there, a command after `--` other than `skills add` or a
-directory of skills starts a server, and `add mcp` takes a server without checking.
-Secret-looking URL parameters are appended to `secrets.toml`.
+is a server when an MCP server answers there. A URL after `--` is read as a URL; any other
+command after `--` than `skills add` or a directory of skills starts a server, and `add mcp`
+takes a server without checking. Secret-looking URL parameters are appended to `secrets.toml`.
 
 `import` reads `~/.agents/.skill-lock.json`, fetches every source, creates one pack per source and
 enables everything. It **deletes** the folder of every imported skill in
