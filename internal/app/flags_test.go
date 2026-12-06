@@ -249,7 +249,7 @@ func TestAManifestKeepsItsEnabledListThroughOtherWrites(t *testing.T) {
 	if _, err := a.Add(scope, AddRequest{Arg: e.origin, Skills: []string{"beta"}}); err != nil {
 		t.Fatalf("add -p: %v", err)
 	}
-	if _, err := a.Remove(scope, false, "mcp:local"); err != nil {
+	if _, err := a.Remove(scope, false, false, "mcp:local"); err != nil {
 		t.Fatalf("remove -p: %v", err)
 	}
 	if _, err := a.Toggle(scope, false, true, "skills:skills"); err != nil {

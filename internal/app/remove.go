@@ -17,6 +17,9 @@ type RemoveReport struct {
 	Removed []string // "skills:source" and "mcp:name"
 	Notes   []string
 	Sync    *SyncReport // the disabling of what was removed; nil without sync
+	Gist    string      // the gist pushed to; empty without gist
+	// GistCreated tells that the push created the gist.
+	GistCreated bool
 }
 
 // Remove takes whole sources and servers out of the scope's config file,
@@ -24,11 +27,15 @@ type RemoveReport struct {
 // "mcp:name", the name of a source or a server, a skill that is the only
 // one its source takes, or the URL, owner/repo or path of a source or the
 // URL of a server. What was removed stays enabled unless sync is set, which
-// disables it in the scope as `disable` does.
-func (a *App) Remove(scope Scope, sync bool, args ...string) (RemoveReport, error) {
+// disables it in the scope as `disable` does. With gist set, config.toml
+// goes to its gist as Push sends it.
+func (a *App) Remove(scope Scope, sync, gist bool, args ...string) (RemoveReport, error) {
 	var report RemoveReport
 	if len(args) == 0 {
 		return report, errors.New("name a source or a server, or give its URL")
+	}
+	if gist && scope.Project {
+		return report, fmt.Errorf("the gist holds config.toml, not %s; drop -p or --gist", paths.ManifestName)
 	}
 	target, file := a.Local, a.Paths.ConfigFile()
 	if scope.Project {
@@ -99,7 +106,13 @@ func (a *App) Remove(scope Scope, sync bool, args ...string) (RemoveReport, erro
 	if err != nil {
 		return report, err
 	}
-	return report, a.Reindex()
+	if err := a.Reindex(); err != nil {
+		return report, err
+	}
+	if gist {
+		report.Gist, report.GistCreated, err = a.Push(false, false)
+	}
+	return report, err
 }
 
 // removal names the source or server an argument of Remove stands for.

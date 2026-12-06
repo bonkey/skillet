@@ -174,6 +174,15 @@ func printSync(a *app.App, report app.SyncReport) {
 	printProblems(report)
 }
 
+// printGist prints the result of a push of config.toml to its gist.
+func printGist(id string, created bool) {
+	verb := "updated"
+	if created {
+		verb = "created"
+	}
+	fmt.Printf("%s https://gist.github.com/%s\n", verb, id)
+}
+
 // printProblems prints the skills missing from their sources, the servers
 // without their secrets, and the notes of a report.
 func printProblems(report app.SyncReport) {
@@ -617,11 +626,7 @@ writes its id into config.toml, which rewrites the file.
 				printSync(a, *report.Sync)
 			}
 			if report.Gist != "" {
-				verb := "updated"
-				if report.GistCreated {
-					verb = "created"
-				}
-				fmt.Printf("%s https://gist.github.com/%s\n", verb, report.Gist)
+				printGist(report.Gist, report.GistCreated)
 			}
 			return err
 		}
@@ -649,7 +654,7 @@ enables it; --gist uploads config.toml to its gist.
 }
 
 func removeCmd() *cobra.Command {
-	var syncAfter bool
+	var syncAfter, toGist bool
 	cmd := &cobra.Command{
 		Use:   "remove <skills:source|mcp:server|name|url|owner/repo|path>...",
 		Short: "Take a skill source or an MCP server out of the catalog",
@@ -667,7 +672,9 @@ config.toml otherwise, and keeps its comments and layout. What it removed
 stays enabled until ` + "`skillet sync --clean`" + `, or --sync, which disables it
 right away. A pack that still names it is reported; ` + "`skillet edit`" + ` takes it
 out there. Entries of included gists and of config.local.toml are removed
-in those files.
+in those files. --gist then uploads config.toml to its gist as
+` + "`skillet gist push`" + ` does; without a gist it creates a secret one and
+writes its id into config.toml, which rewrites the file.
 
   skillet remove skills:skills --sync
   skillet remove bonkey/skills
@@ -677,6 +684,7 @@ in those files.
 	}
 	scope := scopeFlags(cmd)
 	cmd.Flags().BoolVar(&syncAfter, "sync", false, "then disable what was removed in the scope")
+	cmd.Flags().BoolVar(&toGist, "gist", false, "then upload config.toml to its gist, as gist push does")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		a, err := open()
 		if err != nil {
@@ -686,7 +694,7 @@ in those files.
 		if err != nil {
 			return err
 		}
-		report, err := a.Remove(s, syncAfter, args...)
+		report, err := a.Remove(s, syncAfter, toGist, args...)
 		for _, note := range report.Notes {
 			fmt.Println("note    ", tilde(note))
 		}
@@ -699,6 +707,9 @@ in those files.
 		}
 		if report.Sync != nil {
 			printSync(a, *report.Sync)
+		}
+		if report.Gist != "" {
+			printGist(report.Gist, report.GistCreated)
 		}
 		return err
 	}

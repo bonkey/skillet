@@ -622,7 +622,7 @@ func TestAManifestSourceTheCatalogHasUnderAnotherName(t *testing.T) {
 				t.Errorf("the global scope keeps the catalog's skills: %+v %v", report.Actions, err)
 			}
 
-			if _, err := a.Remove(scope, true, "skills:theirs"); err != nil {
+			if _, err := a.Remove(scope, true, false, "skills:theirs"); err != nil {
 				t.Fatalf("remove -p --sync of the manifest's name: %v", err)
 			}
 			if got := read(t, filepath.Join(e.p.Cwd, paths.ManifestName)); strings.Contains(got, "[[skills]]") {

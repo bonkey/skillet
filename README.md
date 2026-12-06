@@ -289,12 +289,13 @@ item = "klmnopqrst"
   The project is the nearest directory up the tree with a `.skillet.toml`, or else with a git
   repository, or else the working directory. MCP servers are global: a project cannot enable
   them, `skillet run` can.
-- **Gists**: `gist = "<id>"` names the gist `gist push`, `add --gist` and `gist pull` use; `includes = ["<id>"]`
-  merges other catalogs into yours. Your own entries win a name clash, then the earlier include.
-  Gists may include gists; each takes part once, so cycles are harmless. The `secrets` of an
-  included gist are ignored. `config.local.toml` stays on the machine: `gist push` does not send
-  it and `gist pull` does not touch it. `gist pull` also replaces a `config.toml` that does not
-  load, such as one that lists a source twice, using the gist that file names.
+- **Gists**: `gist = "<id>"` names the gist `gist push`, `add --gist`, `remove --gist` and
+  `gist pull` use; `includes = ["<id>"]` merges other catalogs into yours. Your own entries win a
+  name clash, then the earlier include. Gists may include gists; each takes part once, so cycles
+  are harmless. The `secrets` of an included gist are ignored. `config.local.toml` stays on the
+  machine: `gist push` does not send it and `gist pull` does not touch it. `gist pull` also
+  replaces a `config.toml` that does not load, such as one that lists a source twice, using the
+  gist that file names.
 
 ### Local overrides
 

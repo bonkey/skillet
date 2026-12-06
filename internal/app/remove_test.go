@@ -27,7 +27,7 @@ func TestRemoveTakesASourceOutAndKeepsTheRest(t *testing.T) {
 	e.open(t, e.config("only = ['alpha', 'beta']", "")+servers)
 	before := read(t, e.p.ConfigFile())
 
-	report, err := e.app.Remove(e.app.Global(), false, "skills:skills")
+	report, err := e.app.Remove(e.app.Global(), false, false, "skills:skills")
 	if err != nil || !reflect.DeepEqual(report.Removed, []string{"skills:skills"}) || report.File != e.p.ConfigFile() {
 		t.Fatalf("report: %+v, %v", report, err)
 	}
@@ -60,7 +60,7 @@ func TestRemoveWithSyncDisablesWhatItRemoved(t *testing.T) {
 		t.Fatal("setup: alpha and simctl are enabled")
 	}
 
-	report, err := e.app.Remove(e.app.Global(), true, e.origin, "simctl", "https://mcp.exa.ai/mcp?exaApiKey=secret")
+	report, err := e.app.Remove(e.app.Global(), true, false, e.origin, "simctl", "https://mcp.exa.ai/mcp?exaApiKey=secret")
 	if err != nil || report.Sync == nil || !reflect.DeepEqual(report.Removed, []string{"skills:skills", "mcp:simctl", "mcp:exa"}) {
 		t.Fatalf("a path, a name and a URL with its secret: %+v, %v", report, err)
 	}
@@ -75,10 +75,37 @@ func TestRemoveWithSyncDisablesWhatItRemoved(t *testing.T) {
 	}
 }
 
+func TestRemoveWithGistPushesTheConfig(t *testing.T) {
+	e := setup(t)
+	e.open(t, e.config("only = ['alpha', 'beta']", "")+servers)
+	gists := &fakeGists{files: map[string]string{}}
+	e.app.Gists = gists
+
+	report, err := e.app.Remove(e.app.Global(), false, true, "skills:skills")
+	if err != nil || !report.GistCreated || report.Gist == "" || report.Sync != nil {
+		t.Fatalf("report: %+v, %v", report, err)
+	}
+	if got := gists.files[report.Gist]; got != read(t, e.p.ConfigFile()) || strings.Contains(got, e.origin) {
+		t.Fatalf("the first push creates the gist with the config:\n%s", got)
+	}
+	again, err := e.app.Remove(e.app.Global(), false, true, "mcp:simctl")
+	if err != nil || again.GistCreated || again.Gist != report.Gist || !strings.Contains(gists.files[again.Gist], "exa") {
+		t.Fatalf("the next push updates it: %+v, %v", again, err)
+	}
+
+	scope, _ := e.app.ProjectScope()
+	if _, err := e.app.Remove(scope, false, true, "mcp:exa"); err == nil || !strings.Contains(err.Error(), "-p") {
+		t.Fatalf("the gist holds config.toml only: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(e.p.Cwd, paths.ManifestName)); !os.IsNotExist(err) {
+		t.Error("nothing is written")
+	}
+}
+
 func TestRemoveFindsAServerByTheURLInItsCommand(t *testing.T) {
 	e := setup(t)
 	e.open(t, "[[mcps]]\ncommand = ['https://freehire.me/api/v1/mcp']\n")
-	report, err := e.app.Remove(e.app.Global(), false, "https://freehire.me/api/v1/mcp")
+	report, err := e.app.Remove(e.app.Global(), false, false, "https://freehire.me/api/v1/mcp")
 	if err != nil || !reflect.DeepEqual(report.Removed, []string{"mcp:mcp"}) {
 		t.Fatalf("report: %+v, %v", report, err)
 	}
@@ -90,12 +117,12 @@ func TestRemoveFindsAServerByTheURLInItsCommand(t *testing.T) {
 func TestRemoveBySkillNameTakesItsSourceWhenItIsTheOnlyOne(t *testing.T) {
 	e := setup(t)
 	e.open(t, e.config("only = ['alpha', 'beta']", ""))
-	if _, err := e.app.Remove(e.app.Global(), false, "alpha"); err == nil || !strings.Contains(err.Error(), "remove skills:skills") || !strings.Contains(err.Error(), "disable --save alpha") {
+	if _, err := e.app.Remove(e.app.Global(), false, false, "alpha"); err == nil || !strings.Contains(err.Error(), "remove skills:skills") || !strings.Contains(err.Error(), "disable --save alpha") {
 		t.Fatalf("a skill among others: %v", err)
 	}
 
 	e.open(t, e.config("only = ['alpha']", ""))
-	report, err := e.app.Remove(e.app.Global(), false, "alpha@skills")
+	report, err := e.app.Remove(e.app.Global(), false, false, "alpha@skills")
 	if err != nil || !reflect.DeepEqual(report.Removed, []string{"skills:skills"}) {
 		t.Fatalf("the only skill: %+v, %v", report, err)
 	}
@@ -118,7 +145,7 @@ func TestRemoveRefusesWhatTheFileDoesNotHold(t *testing.T) {
 		{project, []string{"skills:skills"}, "drop -p"},
 		{e.app.Global(), []string{"skills:skills", "nothing"}, "nothing"},
 	} {
-		_, err := e.app.Remove(c.scope, false, c.args...)
+		_, err := e.app.Remove(c.scope, false, false, c.args...)
 		if err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "secret") {
 			t.Errorf("%v: %v", c.args, err)
 		}
@@ -130,13 +157,13 @@ func TestRemoveRefusesWhatTheFileDoesNotHold(t *testing.T) {
 	write(t, filepath.Join(e.p.Cwd, paths.ManifestName), "[[mcps]]\nname = 'skills'\ncommand = ['npx', 'skills-mcp']\n")
 	write(t, e.p.LocalConfigFile(), "disabled = ['beta']\n")
 	e.open(t, read(t, e.p.ConfigFile()))
-	if _, err := e.app.Remove(e.app.Global(), false, "skills"); err == nil || !strings.Contains(err.Error(), "stands for mcp:skills and skills:skills") {
+	if _, err := e.app.Remove(e.app.Global(), false, false, "skills"); err == nil || !strings.Contains(err.Error(), "stands for mcp:skills and skills:skills") {
 		t.Errorf("a name of two entries: %v", err)
 	}
-	if _, err := e.app.Remove(e.app.Global(), false, "mcp:skills"); err == nil || !strings.Contains(err.Error(), "use -p") {
+	if _, err := e.app.Remove(e.app.Global(), false, false, "mcp:skills"); err == nil || !strings.Contains(err.Error(), "use -p") {
 		t.Errorf("a server of the project: %v", err)
 	}
-	if _, err := e.app.Remove(e.app.Global(), false, "skills:skills"); err == nil || !strings.Contains(err.Error(), "config.local.toml names beta") {
+	if _, err := e.app.Remove(e.app.Global(), false, false, "skills:skills"); err == nil || !strings.Contains(err.Error(), "config.local.toml names beta") {
 		t.Errorf("the overlay names one of its skills: %v", err)
 	}
 	if got := read(t, e.p.ConfigFile()); got != before {
@@ -147,7 +174,7 @@ func TestRemoveRefusesWhatTheFileDoesNotHold(t *testing.T) {
 	}
 
 	project, _ = e.app.ProjectScope()
-	if _, err := e.app.Remove(project, true, "mcp:skills"); err != nil || strings.Contains(read(t, filepath.Join(e.p.Cwd, paths.ManifestName)), "mcps") {
+	if _, err := e.app.Remove(project, true, false, "mcp:skills"); err != nil || strings.Contains(read(t, filepath.Join(e.p.Cwd, paths.ManifestName)), "mcps") {
 		t.Errorf("-p removes the project's server: %v", err)
 	}
 }
@@ -163,7 +190,7 @@ func TestRemoveOwnerRepoAtSkillTakesTheSkillsRule(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		report, err := a.Remove(a.Global(), false, "acme/skills@alpha")
+		report, err := a.Remove(a.Global(), false, false, "acme/skills@alpha")
 		switch {
 		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
 			t.Errorf("%s: %v", c.only, err)
