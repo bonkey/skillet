@@ -19,6 +19,8 @@ loads only what you switched on.
   and never stored in the catalog.
 - **One catalog, every agent.** Claude Code, Codex, Cursor, Gemini CLI, opencode and others get
   the same links and entries; one command changes all of them.
+- **Connectors and plugins too.** For Claude Code, the same commands switch the connectors of your
+  claude.ai account and the plugins you installed, without disconnecting or uninstalling them.
 - **Scopes that match the work.** Global for what you always want, a project for one repository,
   or `skillet run @ios -- claude` for a single session that cleans up after itself.
 - **Portable.** The catalog is one TOML file: push it to a gist, pull it on another machine, or
@@ -119,6 +121,9 @@ skillet disable --save @craft            # and switch it off in the config, so s
 skillet enable -p @craft                 # in this project
 skillet enable -p --save skills:ponytail # and list it in the project's .skillet.toml, so sync -p keeps it on
 skillet run @craft -- claude             # only while the command runs; takes folders and --regex too
+skillet disable connector:Figma          # a claude.ai connector, off in Claude Code on this machine
+skillet enable -p plugin:vercel-plugin@vercel   # a Claude Code plugin, on in this project only
+skillet run connector:Figma -- claude    # on only while the command runs
 skillet sync                             # enable what the config files switch on, repair the links
 skillet sync --clean                     # and disable what they switch off
 skillet sync --purge                     # and delete the skills and servers skillet does not manage
@@ -317,6 +322,25 @@ url = "http://localhost:8080/tavily"
 `enable --save` and `disable --save` write `config.toml`; a name the local file defines or lists
 is refused, since the local file would win: change it there. A project's `enabled` list is not
 refused: it wins in that project.
+
+### Connectors and plugins of Claude Code
+
+Every connector of the claude.ai account and every installed plugin adds to the context of each
+Claude Code session. The lists of `config.local.toml` also take `connector:<name>`, the name that
+`/mcp` shows without its `claude.ai` prefix, and `plugin:<name>@<marketplace>`:
+
+```toml
+disabled = ["connector:Figma", "connector:Google Drive", "plugin:vercel-plugin@vercel"]
+```
+
+`sync` writes the switches into `~/.claude/settings.json`: a connector that is off joins
+`deniedMcpServers`, and a plugin gets its value in `enabledPlugins`. What skillet switched off goes
+on again with the next `sync` after it left the list; a switch you set by hand and do not list stays
+as it is. `enable` and `disable` last until the next `sync`, and print a note when it will undo
+them. With `-p` they switch a plugin in the project's `.claude/settings.local.json`, which wins over
+the global switch and belongs in the ignore file; `sync` leaves it alone. Connectors have no `-p`,
+since Claude Code lets no project lift the denylist: use `skillet run`. skillet neither connects nor
+installs anything, and `--save`, packs, `.skillet.toml` and the TUI do not take these names.
 
 ## How it works
 

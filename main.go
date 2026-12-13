@@ -91,7 +91,9 @@ func root() *cobra.Command {
 
 Without a command, skillet opens the TUI.
 In arguments, "@name" is a pack, "mcp:name" is an MCP server, "skills:name"
-is a source, and a bare name or "name@source" is a skill.`,
+is a source, and a bare name or "name@source" is a skill. "connector:name" is
+a connector of the claude.ai account and "plugin:name@marketplace" a plugin,
+which skillet switches on and off for Claude Code.`,
 		Version:       buildVersion(),
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -163,15 +165,41 @@ func printSync(a *app.App, report app.SyncReport) {
 		for _, action := range report.KeptMCP {
 			fmt.Println(tilde(action.String()))
 		}
+		for _, action := range slices.Concat(report.Switches, report.KeptSwitches) {
+			fmt.Println(tilde(action.String()))
+		}
 		printMembership(a.Catalog, report)
 	} else {
 		printTable(a, report)
+		printSwitched(report)
 	}
 	if len(report.Extra) > 0 {
 		fmt.Printf("extra    %s: enabled in %s but switched off in its config file; `sync --clean` disables them\n",
 			strings.Join(report.Extra, ", "), tilde(report.Scope.String()))
 	}
 	printProblems(report)
+}
+
+// printSwitched prints the connectors and plugins a report switched.
+func printSwitched(report app.SyncReport) {
+	for _, op := range []string{mcp.OpSwitchOn, mcp.OpSwitchOff} {
+		var names []string
+		var file string
+		for _, action := range report.Switches {
+			if action.Op == op {
+				names, file = append(names, action.Name), action.File
+			}
+		}
+		if len(names) > 0 {
+			fmt.Printf("%-8s %s in %s\n", strings.TrimPrefix(op, "switch-"), strings.Join(names, ", "), tilde(file))
+		}
+	}
+}
+
+// unchanged reports whether a report holds nothing that changed or needs
+// attention.
+func unchanged(report app.SyncReport) bool {
+	return len(report.Actions)+len(report.MCP)+len(report.Switches)+len(report.Missing)+len(report.MissingSecrets)+len(report.Extra) == 0
 }
 
 // printGist prints the result of a push of config.toml to its gist.
@@ -338,6 +366,16 @@ func printStatus(a *app.App, status app.Status) {
 	printTables([]table{
 		{tilde(status.Report.Scope.String()), agents, rows, markOfState, status.OffPacks},
 	}, statusNames)
+	if len(status.Switches) > 0 {
+		fmt.Println(styleHeading.Render("connectors and plugins of Claude Code"))
+	}
+	for _, s := range status.Switches {
+		line := fmt.Sprintf("  %-3s  %s", s.State, s.Name)
+		if s.Sync != "" {
+			line += "  (sync switches it " + s.Sync + ")"
+		}
+		fmt.Println(line)
+	}
 }
 
 // printTables prints tables whose first columns share one width, so that
@@ -749,7 +787,7 @@ longer parses opens too.
 		}
 		report, err := a.Sync(s, app.SyncOptions{})
 		printSync(a, report)
-		if err == nil && len(report.Actions)+len(report.MCP)+len(report.Missing)+len(report.MissingSecrets)+len(report.Extra) == 0 {
+		if err == nil && unchanged(report) {
 			fmt.Println("nothing to change in", tilde(s.String()))
 		}
 		return err
@@ -821,7 +859,7 @@ func toggleCmd(enable bool) *cobra.Command {
 	if enable {
 		use, short = "enable", "Enable skills, servers, packs and sources in a scope"
 	}
-	cmd := &cobra.Command{Use: use + " <skill|mcp:server|@pack|skills:source|folder>...", Short: short, Args: cobra.MinimumNArgs(1),
+	cmd := &cobra.Command{Use: use + " <skill|mcp:server|@pack|skills:source|folder|connector:name|plugin:name@marketplace>...", Short: short, Args: cobra.MinimumNArgs(1),
 		Long: short + `.
 
 A name with a "/" is a skill's folder inside the clones, as status prints it,
@@ -830,6 +868,10 @@ folder, or else every skill whose folder starts with it, so
 mattpocock-skills/skills/engine takes all of skills/engineering. With
 --regex, every argument is a regular expression instead, and takes every skill
 whose folder it matches anywhere: 'skills/engineering/(tdd|implement)$'.
+
+A connector or plugin changes in the settings of Claude Code: for every
+project, or with -p, which takes plugins only, for this one. List it under
+disabled in config.local.toml to keep it off; --save does not take it.
 
 Only links and the agents' MCP entries change. With --save, the "enabled"
 flag of the named entries in the scope's config file changes too, so the
@@ -856,7 +898,7 @@ back with the next sync. With -p --save, a name that the project's
 		}
 		report, err := a.Toggle(s, enable, save, names...)
 		printSync(a, report)
-		if err == nil && len(report.Actions)+len(report.MCP)+len(report.Missing)+len(report.MissingSecrets) == 0 {
+		if err == nil && unchanged(report) {
 			fmt.Println("nothing to change in", tilde(s.String()))
 		}
 		return err
@@ -899,6 +941,10 @@ agent:
 
 A cell is n/a where the agent takes no skills, or no MCP servers; --json
 leaves that agent out of the row.
+
+Below the table are the plugins in the scope's settings of Claude Code and
+the connectors that are off there or listed in config.local.toml, with their
+state and what the next sync changes; --json has them under "switches".
 
 Packs are listed by name, those that are on first. A pack switched off in
 the config file comes last, is headed "off" and lists its members; one that
@@ -964,7 +1010,9 @@ project's .skillet.toml switches on its own entries. Sources without a clone
 are cloned, every agent directory gets the same links, and a link follows a
 skill that moved inside its source. When a source the project switches on
 cannot be cloned, or its directory holds a clone of another repository, sync
-links the rest and exits with status 1. What is
+links the rest and exits with status 1. Connectors and plugins that
+config.local.toml lists get the state it lists, and one that it lists no more
+is switched on again if skillet had switched it off. What is
 enabled although its config file switches it off stays and is reported as
 "extra"; --clean disables it.
 --disable-skills unlinks every skill skillet manages in the scope and
@@ -1015,7 +1063,7 @@ with --dry-run first.`,
 			if err != nil {
 				return err
 			}
-			if len(report.Actions)+len(report.MCP)+len(report.Missing)+len(report.MissingSecrets)+len(report.Extra) == 0 {
+			if unchanged(report) {
 				fmt.Println("nothing to change in", tilde(s.String()))
 			}
 		}
@@ -1192,13 +1240,15 @@ is left alone.`,
 func runCmd() *cobra.Command {
 	var regex bool
 	cmd := &cobra.Command{
-		Use:   "run [skill|mcp:server|@pack|skills:source|folder]... -- <command> [args...]",
+		Use:   "run [skill|mcp:server|@pack|skills:source|folder|connector:name|plugin:name@marketplace]... -- <command> [args...]",
 		Short: "Enable skills in the project for as long as a command runs",
 		Long: `Enable skills in the project for as long as a command runs.
 
 It takes the names enable takes: a name with a "/" is a skill's folder inside
 the clones, as status prints it, or the start of one, and with --regex every
-name is a regular expression over those folders.`,
+name is a regular expression over those folders. Servers, connectors and
+plugins are switched on in the agent's user config, so another session that
+starts meanwhile has them too.`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dash := cmd.ArgsLenAtDash()

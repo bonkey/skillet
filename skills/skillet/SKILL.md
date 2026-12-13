@@ -1,6 +1,6 @@
 ---
 name: skillet
-description: "Finds, enables and disables agent skills, MCP servers and whole packs of them with the skillet CLI, globally or for the current project. Use FIRST whenever a skill or an MCP server is wanted or missing: before searching the web or a directory, installing one from elsewhere, or writing a new skill, search the local skillet catalog. Also use when the user asks to enable, disable, turn on, turn off, load or unload a skill, an MCP server or a pack, asks which skills or servers are enabled or available, says too many skills or tools are loaded, wants the setup for a kind of work (for example 'load the iOS skills for this project'), or mentions skillet."
+description: "Finds, enables and disables agent skills, MCP servers and whole packs of them, and switches claude.ai connectors and Claude Code plugins, with the skillet CLI, globally or for the current project. Use FIRST whenever a skill or an MCP server is wanted or missing: before searching the web or a directory, installing one from elsewhere, or writing a new skill, search the local skillet catalog. Also use when the user asks to enable, disable, turn on, turn off, load or unload a skill, an MCP server or a pack, asks which skills or servers are enabled or available, says too many skills or tools are loaded, wants the setup for a kind of work (for example 'load the iOS skills for this project'), or mentions skillet."
 ---
 
 # skillet
@@ -154,6 +154,22 @@ project: say so, and offer to disable it globally and enable it with `-p` in the
   server to the catalog, propose `skillet add mcp <url>` or `skillet add mcp -- <command>` and run
   it only after the user's yes; `skillet enable mcp:<name>` then switches it on, or `--sync` on
   the `add` command.
+
+## Connectors and plugins of Claude Code
+
+- `connector:<name>` is a connector of the user's claude.ai account, named as in `/mcp` without
+  `claude.ai`, such as `connector:Google Drive`. `plugin:<name>@<marketplace>` is an installed
+  plugin. They are not in the catalog, so `list` does not show them: `skillet status --json` has
+  them under `switches`, with `state` (`on` or `off`) and, when the next `sync` changes it, `sync`.
+  A connector that is on is listed only when `config.local.toml` names it.
+- `skillet disable connector:Figma` and `skillet enable connector:Figma` switch it for every project.
+  A changed switch is printed as `on` or `off`, the names and the settings file. A `note` says when
+  the next `sync` undoes it; to make it last, the user adds the name to `disabled` in
+  `config.local.toml`, or takes it out.
+- `-p` takes plugins only: `skillet enable -p plugin:vercel-plugin@vercel`. For a connector in one
+  session, suggest `skillet run connector:Figma -- claude`.
+- `is not installed for this user` means that Claude Code does not know the plugin. Installing it
+  is the user's decision, with `claude plugin install`.
 
 ## For one session only
 

@@ -36,6 +36,8 @@ type Session struct {
 	// Added lists the skills and servers ("mcp:name") of the set that were
 	// not enabled when the session started. They go away with the session.
 	Added []string `toml:"added,omitempty"`
+	// Switches lists the connectors and plugins the session keeps on.
+	Switches []string `toml:"switches,omitempty"`
 }
 
 func Write(dir string, pid int, s Session) error {

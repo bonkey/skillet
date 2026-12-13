@@ -56,6 +56,9 @@ func (p Paths) SecretsFile() string { return filepath.Join(p.Config, "secrets.to
 // MCPStateFile records the MCP entries skillet wrote into agent configs.
 func (p Paths) MCPStateFile() string { return filepath.Join(p.Data, "mcp-state.json") }
 
+// SwitchStateFile records the connectors and plugins skillet switched off.
+func (p Paths) SwitchStateFile() string { return filepath.Join(p.Data, "switch-state.json") }
+
 // SessionsDir holds the global part of running `skillet run` sessions.
 func (p Paths) SessionsDir() string { return filepath.Join(p.Data, "sessions") }
 

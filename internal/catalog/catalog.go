@@ -907,14 +907,26 @@ func Overlay(base, over *Catalog) (*Catalog, error) {
 
 // Override switches the named entries on, then off: skills, servers
 // ("mcp:name"), packs ("@name") and sources ("skills:name"). A name in both
-// lists ends up off. A name the catalog does not know is an error.
+// lists ends up off. A name the catalog does not know is an error. Connectors
+// and plugins are no part of the catalog: their names are only checked.
 func (c *Catalog) Override(enabled, disabled []string) error {
-	if err := c.Check(append(slices.Clone(enabled), disabled...)); err != nil {
+	var known []string
+	for _, name := range slices.Concat(enabled, disabled) {
+		if !IsSwitch(name) {
+			known = append(known, name)
+		} else if err := CheckSwitch(name); err != nil {
+			return err
+		}
+	}
+	if err := c.Check(known); err != nil {
 		return err
 	}
 	for i, names := range [][]string{enabled, disabled} {
 		on := i == 0
 		for _, name := range names {
+			if IsSwitch(name) {
+				continue
+			}
 			if kind, _ := kindOf(name); kind != kindSkill {
 				if err := c.SetFlag(name, on); err != nil {
 					return err

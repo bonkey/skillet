@@ -298,6 +298,10 @@ type SyncReport struct {
 	Extra []string
 
 	MCP []mcp.Action
+	// Switches and KeptSwitches list the connectors and plugins that were
+	// switched, and those found already right.
+	Switches     []mcp.Action
+	KeptSwitches []mcp.Action
 	// MissingSecrets maps servers that were left alone to the ${NAME}
 	// placeholders without a value.
 	MissingSecrets map[string][]string
@@ -412,6 +416,9 @@ func (a *App) Sync(scope Scope, opt SyncOptions) (SyncReport, error) {
 			report.Notes = append(report.Notes, fmt.Sprintf("%s: in the enabled list of %s, but not in the catalog",
 				strings.Join(unknown, ", "), a.configOf(scope)))
 		}
+	}
+	if err == nil && !scope.Project {
+		err = a.syncSwitches(&report, opt.DryRun)
 	}
 	return report, err
 }
@@ -719,7 +726,25 @@ func expandMCP(def catalog.MCP, expandText func(string) (string, []string)) (cat
 // and sources ("skills:name") in a scope, and skills by their folder inside
 // the clones, as status prints it. Servers exist in the global scope only.
 // With save, the entries' flags in the scope's config file change too.
+// Connectors and plugins change in the settings of Claude Code.
 func (a *App) Toggle(scope Scope, enable, save bool, names ...string) (SyncReport, error) {
+	switches, names := splitSwitches(names)
+	if err := a.checkSwitches(scope, save, switches); err != nil {
+		return SyncReport{}, err
+	}
+	report := SyncReport{Scope: scope}
+	if len(names) > 0 || len(switches) == 0 {
+		var err error
+		if report, err = a.toggle(scope, enable, save, names); err != nil {
+			return report, err
+		}
+	}
+	err := a.toggleSwitches(&report, enable, switches)
+	return report, err
+}
+
+// toggle is Toggle for what the catalog holds.
+func (a *App) toggle(scope Scope, enable, save bool, names []string) (SyncReport, error) {
 	names, err := a.byFolder(names)
 	if err != nil {
 		return SyncReport{}, err
@@ -1177,6 +1202,10 @@ func agentOf(command string) string {
 // starts, or of every configured agent when it starts none of them. What
 // was enabled before stays enabled afterwards.
 func (a *App) Run(names []string, argv []string) (int, error) {
+	switches, names := splitSwitches(names)
+	if err := a.checkSwitches(a.Global(), false, switches); err != nil {
+		return 1, err
+	}
 	names, err := a.byFolder(names)
 	if err != nil {
 		return 1, err
@@ -1190,10 +1219,14 @@ func (a *App) Run(names []string, argv []string) (int, error) {
 		return 1, err
 	}
 	scopes := []Scope{project}
-	if len(a.Catalog.ResolveMCPs(set)) > 0 {
+	if len(a.Catalog.ResolveMCPs(set))+len(switches) > 0 {
 		scopes = append(scopes, a.Global())
 	}
-	live := session.Session{Set: set, Agent: agentOf(argv[0])}
+	off, err := a.switchedOff(switches)
+	if err != nil {
+		return 1, err
+	}
+	live := session.Session{Set: set, Agent: agentOf(argv[0]), Switches: switches}
 	for _, scope := range scopes {
 		own, err := a.Set(scope)
 		if err != nil {
@@ -1227,6 +1260,7 @@ func (a *App) Run(names []string, argv []string) (int, error) {
 				a.apply(scope, a.enablingOf(own), SyncOptions{})
 			}
 		}
+		a.switchBack(off)
 	}()
 	for _, scope := range scopes {
 		if _, err := a.Sync(scope, SyncOptions{}); err != nil {

@@ -166,6 +166,9 @@ type Status struct {
 	Scope  string `json:"scope"`
 	Skills []Row  `json:"skills"`
 	MCPs   []Row  `json:"mcps"`
+	// Switches lists the plugins that the scope's settings of Claude Code
+	// hold, and the connectors that are off or listed in config.local.toml.
+	Switches []Switch `json:"switches"`
 	// OffPacks lists the packs switched off in the scope's config file.
 	OffPacks []string `json:"off_packs"`
 	// Report is the dry run the status comes from.
@@ -180,6 +183,9 @@ func (a *App) Status(scope Scope, unmanaged bool) (Status, error) {
 	report, err := a.Sync(scope, SyncOptions{DryRun: true, Purge: unmanaged})
 	status := Status{Scope: scope.String(), Report: report, Skills: []Row{}, MCPs: []Row{}, OffPacks: []string{}}
 	if err != nil {
+		return status, err
+	}
+	if status.Switches, err = a.switches(report); err != nil {
 		return status, err
 	}
 	skills, servers := a.Rows(report)

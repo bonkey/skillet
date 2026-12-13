@@ -124,7 +124,7 @@ func (f *jsonFile) get(node []string, name string) (any, bool, error) {
 	return out, true, err
 }
 
-func (f *jsonFile) set(node []string, name string, entry Entry) error {
+func (f *jsonFile) set(node []string, name string, entry any) error {
 	obj, err := f.object(node, true)
 	if err != nil {
 		return err
