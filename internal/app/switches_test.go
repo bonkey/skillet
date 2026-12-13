@@ -284,3 +284,11 @@ func TestRunWithoutSwitchesDoesNotReadTheSettings(t *testing.T) {
 		t.Errorf("run: %d %v", code, err)
 	}
 }
+
+func TestRemoveDoesNotTakeAPluginForASkillOfTheSource(t *testing.T) {
+	e := setup(t)
+	withSettings(t, &e, "plugin:alpha@skills")
+	if _, err := e.app.Remove(e.app.Global(), false, false, "skills:skills"); err != nil {
+		t.Errorf("a marketplace that shares the source's name does not hold the source: %v", err)
+	}
+}

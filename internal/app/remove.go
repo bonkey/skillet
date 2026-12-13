@@ -212,6 +212,9 @@ func (a *App) removable(scope Scope, target *catalog.Catalog, entry string) erro
 		return nil
 	}
 	for _, listed := range append(slices.Clone(a.Overlay.Enabled), a.Overlay.Disabled...) {
+		if catalog.IsSwitch(listed) {
+			continue
+		}
 		owner := "" // the source of a listed skill
 		if !strings.HasPrefix(listed, catalog.PackPrefix) && !strings.HasPrefix(listed, catalog.MCPPrefix) && !catalog.IsSource(listed) {
 			skill, from := catalog.SplitRef(listed)
