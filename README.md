@@ -308,7 +308,8 @@ item = "klmnopqrst"
 takes the same entries, and a same-named source, server or pack replaces the one in `config.toml`;
 `agents` and `git_protocol` replace those of `config.toml` and `secrets` are added. Two more keys
 switch entries of either file on or off by the names the commands take; `disabled` wins over
-`enabled`:
+`enabled`. A name the catalog lacks, such as a skill that has left its repository, is skipped with
+a warning:
 
 ```toml
 enabled = ["@experiments", "top-design"]

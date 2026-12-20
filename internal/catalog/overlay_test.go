@@ -134,16 +134,25 @@ enabled = false
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Override([]string{"@p", "mcp:exa", "c", "b"}, []string{"b"}); err != nil {
-		t.Fatal(err)
+	if skipped, err := c.Override([]string{"@p", "mcp:exa", "c", "b"}, []string{"b"}); err != nil || len(skipped) != 0 {
+		t.Fatal(err, skipped)
 	}
 	got := c.Declared(everything)
 	want := Set{Skills: []string{"a", "c"}, MCPs: []string{"exa"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("enabled switches on, disabled wins for b:\n got %+v\nwant %+v", got, want)
 	}
-	if err := c.Override(nil, []string{"@nope"}); err == nil || !strings.Contains(err.Error(), `unknown pack "nope"`) {
-		t.Errorf("an unknown name is an error: %v", err)
+	skipped, err := c.Override([]string{"zz", "b@other"}, []string{"@nope", "a"})
+	if err != nil {
+		t.Fatalf("an unknown name is no error: %v", err)
+	}
+	wantSkipped := []string{`unknown skill "zz"`, `skill "b" comes from skills, not from other`, `unknown pack "nope"`}
+	if !reflect.DeepEqual(skipped, wantSkipped) {
+		t.Errorf("the names the catalog lacks are skipped:\n got %q\nwant %q", skipped, wantSkipped)
+	}
+	want.Skills = []string{"c"}
+	if got := c.Declared(everything); !reflect.DeepEqual(got, want) {
+		t.Errorf("the known names still apply, the skipped ones change nothing:\n got %+v\nwant %+v", got, want)
 	}
 }
 

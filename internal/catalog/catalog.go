@@ -907,29 +907,34 @@ func Overlay(base, over *Catalog) (*Catalog, error) {
 
 // Override switches the named entries on, then off: skills, servers
 // ("mcp:name"), packs ("@name") and sources ("skills:name"). A name in both
-// lists ends up off. A name the catalog does not know is an error. Connectors
-// and plugins are no part of the catalog: their names are only checked.
-func (c *Catalog) Override(enabled, disabled []string) error {
-	var known []string
-	for _, name := range slices.Concat(enabled, disabled) {
-		if !IsSwitch(name) {
-			known = append(known, name)
-		} else if err := CheckSwitch(name); err != nil {
-			return err
-		}
-	}
-	if err := c.Check(known); err != nil {
-		return err
-	}
-	for i, names := range [][]string{enabled, disabled} {
-		on := i == 0
+// lists ends up off. A name the catalog does not know changes nothing, and
+// the reason for each such name is returned. Connectors and plugins are no
+// part of the catalog: their names are only checked, and a malformed one is
+// an error.
+func (c *Catalog) Override(enabled, disabled []string) ([]string, error) {
+	var skipped []string
+	lists := [][]string{enabled, disabled}
+	for i, names := range lists {
+		var known []string
 		for _, name := range names {
 			if IsSwitch(name) {
-				continue
+				if err := CheckSwitch(name); err != nil {
+					return nil, err
+				}
+			} else if err := c.Check([]string{name}); err != nil {
+				skipped = append(skipped, err.Error())
+			} else {
+				known = append(known, name)
 			}
+		}
+		lists[i] = known
+	}
+	for i, names := range lists {
+		on := i == 0
+		for _, name := range names {
 			if kind, _ := kindOf(name); kind != kindSkill {
 				if err := c.SetFlag(name, on); err != nil {
-					return err
+					return nil, err
 				}
 				continue
 			}
@@ -943,7 +948,7 @@ func (c *Catalog) Override(enabled, disabled []string) error {
 			}
 		}
 	}
-	return nil
+	return skipped, nil
 }
 
 func sortedKeys[V any](m map[string]V) []string {

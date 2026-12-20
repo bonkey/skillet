@@ -419,8 +419,47 @@ command = ["uvx", "simctl-mcp"]
 	}
 
 	write(t, e.p.LocalConfigFile(), "enabled = ['@nope']\n")
-	if _, err := OpenWith(e.p, a.Gists); err == nil || !strings.Contains(err.Error(), "config.local.toml") || !strings.Contains(err.Error(), "nope") {
-		t.Errorf("an unknown name names the file: %v", err)
+	again, err := OpenWith(e.p, a.Gists)
+	if err != nil {
+		t.Fatalf("an unknown name is no error: %v", err)
+	}
+	if want := e.p.LocalConfigFile() + `: unknown pack "nope"; skipped`; !reflect.DeepEqual(again.Warnings, []string{want}) {
+		t.Errorf("an unknown name is a warning that names the file: %q", again.Warnings)
+	}
+	if err := again.Reindex(); err != nil || len(again.Warnings) != 1 {
+		t.Errorf("another pass over the lists warns once: %v %q", err, again.Warnings)
+	}
+}
+
+func TestTheOverlayListsFollowTheSkillsTheRepositoryOffers(t *testing.T) {
+	e := setup(t)
+	write(t, e.p.LocalConfigFile(), "disabled = ['beta', 'gamma']\n")
+	e.open(t, e.config("", ""))
+	file := e.p.LocalConfigFile()
+	if want := []string{file + `: unknown skill "gamma"; skipped`}; !reflect.DeepEqual(e.app.Warnings, want) {
+		t.Errorf("only gamma is unknown once the source is cloned: %q", e.app.Warnings)
+	}
+	global := filepath.Join(e.p.Home, ".claude", "skills")
+	if !isLink(filepath.Join(global, "alpha")) || isLink(filepath.Join(global, "beta")) {
+		t.Error("the names the catalog knows still apply")
+	}
+
+	// The repository gains gamma and drops beta.
+	write(t, filepath.Join(e.origin, "skills/gamma/SKILL.md"), "---\nname: gamma\ndescription: The gamma skill\n---\n")
+	git(t, e.origin, "rm", "-q", "-r", "skills/beta")
+	git(t, e.origin, "add", "-A")
+	git(t, e.origin, "commit", "-q", "-m", "gamma replaces beta")
+	if _, err := e.app.Update(false); err != nil {
+		t.Fatalf("a listed skill that leaves its repository is no error: %v", err)
+	}
+	if want := []string{file + `: unknown skill "beta"; skipped`}; !reflect.DeepEqual(e.app.Warnings, want) {
+		t.Errorf("the warnings follow the catalog: %q", e.app.Warnings)
+	}
+	if isLink(filepath.Join(global, "gamma")) {
+		t.Error("gamma is off, as the list says")
+	}
+	if _, err := OpenWith(e.p, e.app.Gists); err != nil {
+		t.Errorf("the next command opens: %v", err)
 	}
 }
 

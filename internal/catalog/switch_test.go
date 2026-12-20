@@ -34,10 +34,10 @@ func TestCheckSwitch(t *testing.T) {
 
 func TestOverrideLeavesSwitchesToTheirSettingsFile(t *testing.T) {
 	c := New()
-	if err := c.Override([]string{"plugin:a@b"}, []string{"connector:Figma"}); err != nil {
+	if _, err := c.Override([]string{"plugin:a@b"}, []string{"connector:Figma"}); err != nil {
 		t.Errorf("connectors and plugins need no catalog entry: %v", err)
 	}
-	if err := c.Override(nil, []string{"plugin:a"}); err == nil {
+	if _, err := c.Override(nil, []string{"plugin:a"}); err == nil {
 		t.Error("a malformed name is an error")
 	}
 }

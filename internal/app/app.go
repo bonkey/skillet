@@ -50,7 +50,10 @@ type App struct {
 	LastSync SyncReport
 
 	Included []Included // the included gists, flattened in merge order
-	Warnings []string   // problems with included gists
+	Warnings []string   // problems with included gists and skipped names of config.local.toml
+	// skipped holds the warnings in Warnings about names in the lists of
+	// config.local.toml that the catalog lacks.
+	skipped []string
 	// pendingSecrets holds values an import found before they are saved.
 	pendingSecrets secrets.Store
 	// cloneFailed maps the sources whose clone failed to the reason; sync
@@ -83,7 +86,9 @@ func OpenToPull(p paths.Paths, client gist.Client) (*App, error) {
 		return nil, err
 	}
 	// The index and the overlay's lists are checked against the empty
-	// stand-in here; the pull checks them again against the pulled catalog.
+	// stand-in here, so their warnings are dropped; the pull checks them
+	// again against the pulled catalog.
+	a.setSkipped(nil)
 	a.Warnings = append(a.Warnings, fmt.Sprintf("%v; the pull replaces the file", loadErr))
 	return a, nil
 }
@@ -148,10 +153,23 @@ func (a *App) expand() error {
 	if a.Overlay == nil {
 		return nil
 	}
-	if err := a.Catalog.Override(a.Overlay.Enabled, a.Overlay.Disabled); err != nil {
+	skipped, err := a.Catalog.Override(a.Overlay.Enabled, a.Overlay.Disabled)
+	if err != nil {
 		return fmt.Errorf("%s: %w", a.Paths.LocalConfigFile(), err)
 	}
+	for i, reason := range skipped {
+		skipped[i] = fmt.Sprintf("%s: %s; skipped", a.Paths.LocalConfigFile(), reason)
+	}
+	a.setSkipped(skipped)
 	return nil
+}
+
+// setSkipped puts warnings about skipped names in place of the earlier
+// ones: each pass over the lists sees the catalog as it is at that time.
+func (a *App) setSkipped(warnings []string) {
+	a.Warnings = slices.DeleteFunc(a.Warnings, func(w string) bool { return slices.Contains(a.skipped, w) })
+	a.skipped = warnings
+	a.Warnings = append(a.Warnings, warnings...)
 }
 
 // Scope is where skills get enabled: globally, or in one project.
